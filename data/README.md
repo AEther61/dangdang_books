@@ -1,5 +1,15 @@
 # 榜单数据格式
 
+本项目有**两个来源**的标准数据集：
+
+| 文件 | 来源 | 规模 | 抓取脚本 |
+|---|---|---|---|
+| `data/books.jsonl` | 当当畅销榜 | 5400 条 / 44 分类 / 11 时间周期 | `scraper/fetch_ranking.py` |
+| `data/books_douban.jsonl` | 豆瓣读书标签榜 | 8002 条 / 25 标签 | `scraper/fetch_douban.py` |
+
+两者格式一致（每行一个 JSON 对象），只是多/少不同字段。导入后 `book_source` 表保存
+各站各自的价格、评分；按归一化书名自动合并同一本书（269 本多源比价书）。
+
 `data/books.jsonl` 是本项目的**标准数据集**：由 `scraper/fetch_ranking.py` 从当当畅销榜抓取，
 每行一个 JSON 对象，共 **5400 条**，覆盖 **44 个分类** 和 **11 个时间周期**。
 
@@ -10,13 +20,17 @@
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `title` | string | 书名，必填 |
-| `price` | number | 当前价格，必填 |
+| `price` | number | 当前价格，必填（豆瓣可能为空） |
 | `rank` | number | 在该榜单内的排名 |
 | `ranking_category` | string | 榜单分类名，如 `总榜`、`童书`、`小说` |
 | `ranking_period` | string | **时间维度**：月榜为 `2026-07`，当期榜为 `近7日` / `近24小时` |
-| `ranking_kind` | string | 榜单类型：`month` / `recent7` / `24hours` |
+| `ranking_kind` | string | 榜单类型：`month` / `recent7` / `24hours` / `tag`(豆瓣) |
 | `categories` | array | 图书所属分类（与 `ranking_category` 一致） |
 | `dangdang_id` | string | 当当商品 ID |
+| `source` | string | 来源网站：`dangdang` / `douban`（豆瓣数据才有） |
+| `source_id` | string | 站内 ID（豆瓣 subject id） |
+| `douban_id` | string | 豆瓣 subject id（同 `source_id`） |
+| `source_url` | string | 来源页面地址 |
 | `original_price` | number | 原价 |
 | `rating` | number | 评分，0–10 |
 | `review_count` | number | 评论数 |

@@ -2,27 +2,47 @@ from django.core.paginator import Paginator
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, render
 
-from .models import Book, Category
-from .queries import get_dashboard_data
+from .models import Book, BookSource, Category
+from .queries import SOURCE_LABELS, VALID_SOURCES, get_dashboard_data
+
+# 来源筛选下拉的选项
+SOURCE_CHOICES = [
+    ("all", "全部来源"),
+    ("dangdang", "当当"),
+    ("douban", "豆瓣读书"),
+]
+
+
+def _normalize_source(value):
+    value = (value or "").strip().lower()
+    return value if value in VALID_SOURCES else "all"
 
 
 def dashboard(request):
-    """首页仪表盘：数字卡片 + 两个图表 + 最新总榜前十。"""
-    context = get_dashboard_data()
+    """首页仪表盘：数字卡片 + 图表 + 最新总榜前十，支持按来源筛选。"""
+    source = _normalize_source(request.GET.get("source"))
+    context = get_dashboard_data(source=source)
+    context["source"] = source
+    context["source_choices"] = SOURCE_CHOICES
+    context["source_label"] = SOURCE_LABELS.get(source, "全部来源")
     return render(request, "books/dashboard.html", context)
 
 
 def book_list(request):
-    """图书列表：支持搜索、分类筛选、排序和分页。"""
+    """图书列表：支持搜索、分类筛选、排序和分页，并可按来源筛选。"""
     keyword = request.GET.get("q", "").strip()
     category_id = request.GET.get("category", "").strip()
     sort = request.GET.get("sort", "rating")
+    source = _normalize_source(request.GET.get("source"))
 
     books = (
         Book.objects.filter(is_active=True)
         .select_related("publisher")
-        .prefetch_related("authors", "categories")
+        .prefetch_related("authors", "categories", "sources")
     )
+
+    if source != "all":
+        books = books.filter(source=source)
 
     if keyword:
         books = books.filter(
@@ -59,19 +79,27 @@ def book_list(request):
         "selected_category_id": selected_category_id,
         "sort": sort,
         "query_string": params.urlencode(),
+        "source": source,
+        "source_choices": SOURCE_CHOICES,
     }
     return render(request, "books/book_list.html", context)
 
 
 def book_detail(request, pk):
-    """图书详情：基本信息、榜单记录、价格历史、同出版社推荐。"""
+    """图书详情：基本信息、多方比价、榜单记录、价格历史、同出版社推荐。"""
     book = get_object_or_404(
         Book.objects.select_related("publisher").prefetch_related(
-            "authors", "categories"
+            "authors", "categories", "sources"
         ),
         pk=pk,
         is_active=True,
     )
+
+    # 多方比价：这本书在各站点的价格/评分
+    sources = list(book.sources.order_by("price"))
+    cheapest = sources[0] if sources else None
+    best_rated = max(sources, key=lambda s: (s.rating or 0)) if sources else None
+    multi_source = len(sources) >= 2
 
     rankings = (
         book.ranking_snapshots.select_related("category")
@@ -113,6 +141,10 @@ def book_detail(request, pk):
 
     context = {
         "book": book,
+        "sources": sources,
+        "cheapest": cheapest,
+        "best_rated": best_rated,
+        "multi_source": multi_source,
         "rankings": rankings,
         "latest_overall": latest_overall,
         "latest_category": latest_category,

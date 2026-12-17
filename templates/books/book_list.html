@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}图书列表 · 当当畅销图书分析{% endblock %}
+{% block title %}图书列表 · 多源图书比价分析{% endblock %}
 
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
@@ -9,6 +9,16 @@
         <p class="text-muted mb-0">共 {{ page_obj.paginator.count }} 本图书</p>
     </div>
     <a class="btn btn-outline-secondary btn-sm" href="{% url 'books:book_list' %}">重置筛选</a>
+</div>
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <span class="text-muted small me-2">数据来源：</span>
+    {% for value, label in source_choices %}
+        <a href="?{% if query_string %}{{ query_string }}&{% endif %}source={{ value }}"
+           class="btn btn-sm {% if source == value %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+            {{ label }}
+        </a>
+    {% endfor %}
 </div>
 
 <form method="get" class="card card-body shadow-sm mb-4">
@@ -44,6 +54,7 @@
             <button class="btn btn-primary" type="submit">查询</button>
         </div>
     </div>
+    <input type="hidden" name="source" value="{{ source }}">
 </form>
 
 {% if page_obj.object_list %}
@@ -53,22 +64,24 @@
                 <thead class="table-light">
                 <tr>
                     <th>图书</th>
-                    <th class="d-none d-lg-table-cell">出版社</th>
-                    <th class="text-end">价格</th>
-                    <th class="text-end">评分</th>
-                    <th class="text-end d-none d-md-table-cell">评论数</th>
-                    <th class="d-none d-xl-table-cell">出版日期</th>
-                    <th class="d-none d-xl-table-cell">分类</th>
+                    <th class="d-none d-lg-table-cell text-nowrap">出版社</th>
+                    <th class="text-end text-nowrap">价格</th>
+                    <th class="text-end text-nowrap">评分</th>
+                    <th class="text-end d-none d-md-table-cell text-nowrap">评论数</th>
+                    <th class="d-none d-xl-table-cell text-nowrap">来源</th>
+                    <th class="d-none d-xl-table-cell text-nowrap">出版日期</th>
+                    <th class="d-none d-xl-table-cell text-nowrap">分类</th>
                 </tr>
                 </thead>
                 <tbody>
                 {% for book in page_obj %}
                     <tr>
-                        <td>
-                            <div class="d-flex align-items-center gap-2">
+                        <td class="book-cell">
+                            <div class="d-flex align-items-center gap-2 book-cell-inner">
                                 <span class="book-avatar">{{ book.title|first }}</span>
-                                <div class="min-w-0">
-                                    <a class="text-decoration-none fw-semibold"
+                                <div class="min-w-0 flex-grow-1">
+                                    <a class="text-decoration-none fw-semibold d-block text-truncate"
+                                       title="{{ book.title }}"
                                        href="{% url 'books:book_detail' book.id %}">{{ book.title }}</a>
                                     <div class="small text-muted text-truncate">
                                         {% for author in book.authors.all %}
@@ -97,7 +110,16 @@
                             {% endif %}
                         </td>
                         <td class="text-end d-none d-md-table-cell">{{ book.review_count }}</td>
-                        <td class="d-none d-xl-table-cell">{{ book.publish_date|date:"Y-m-d"|default:"—" }}</td>
+                        <td class="d-none d-xl-table-cell">
+                            {% with n=book.sources.all|length %}
+                                {% if n >= 2 %}
+                                    <span class="badge text-bg-success" title="有 {{ n }} 个来源，可比较价格">比价</span>
+                                {% else %}
+                                    <span class="badge text-bg-light border">{{ book.source }}</span>
+                                {% endif %}
+                            {% endwith %}
+                        </td>
+                        <td class="d-none d-xl-table-cell text-nowrap">{{ book.publish_date|date:"Y-m-d"|default:"—" }}</td>
                         <td class="d-none d-xl-table-cell">
                             {% for category in book.categories.all %}
                                 <span class="badge text-bg-light border">{{ category.name }}</span>

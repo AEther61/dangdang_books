@@ -1,16 +1,32 @@
 {% extends "base.html" %}
 
-{% block title %}仪表盘 · 当当畅销图书分析{% endblock %}
+{% block title %}仪表盘 · 多源图书比价分析{% endblock %}
 
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-4">
     <div>
         <h1 class="h3 mb-1">数据仪表盘</h1>
-        <p class="text-muted mb-0">图书、出版社、榜单与价格的整体概览</p>
+        <p class="text-muted mb-0">多来源图书、出版社、榜单与价格的整体概览（当前：{{ source_label }}）</p>
     </div>
     {% if latest_snapshot_date %}
         <span class="badge text-bg-light border">最新榜单：{{ latest_snapshot_date|date:"Y-m-d" }}</span>
     {% endif %}
+</div>
+
+{# ---- 来源筛选 ---- #}
+<div class="card mb-4">
+    <div class="card-body d-flex flex-wrap align-items-center gap-2">
+        <span class="text-muted small me-2">数据来源：</span>
+        {% for value, label in source_choices %}
+            <a href="?source={{ value }}"
+               class="btn btn-sm {% if source == value %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+                {{ label }}
+            </a>
+        {% endfor %}
+        <span class="ms-auto small text-muted">
+            同时有 2 个及以上来源的图书：<strong>{{ multi_source_count }}</strong> 本
+        </span>
+    </div>
 </div>
 
 <div class="row g-3 mb-4">
@@ -85,53 +101,74 @@
     </div>
 </div>
 
-<div class="card">
-    <div class="card-header bg-white d-flex justify-content-between align-items-center">
-        <span class="fw-semibold">最新总榜 Top 10</span>
-        <a class="small" href="{% url 'books:book_list' %}?sort=rating">查看全部图书</a>
+<div class="row g-4 mb-4">
+    <div class="col-lg-5">
+        <div class="card h-100">
+            <div class="card-header bg-white fw-semibold">
+                来源网站分布{% if source != "all" %} · {{ source_label }}{% endif %}
+            </div>
+            <div class="card-body">
+                {% if source != "all" %}
+                    <div class="text-center py-5">
+                        <div class="display-6 fw-bold text-primary">100%</div>
+                        <div class="text-muted mt-2">{{ source_label }}（已筛选）</div>
+                    </div>
+                {% elif source_dist.labels %}
+                    <div id="sourceChart" class="chart"></div>
+                {% else %}
+                    <p class="text-muted mb-0">暂无来源数据。</p>
+                {% endif %}
+            </div>
+        </div>
     </div>
-    <div class="card-body p-0">
-        {% if top_books %}
-            <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0">
-                    <thead class="table-light">
-                    <tr>
-                        <th class="text-center" style="width: 80px;">排名</th>
-                        <th>书名</th>
-                        <th class="text-end">价格</th>
-                        <th class="text-end">评分</th>
-                    </tr>
-                    </thead>
-                    <tbody>
-                    {% for item in top_books %}
-                        <tr>
-                            <td class="text-center">
-                                <span class="rank-badge {% if item.rank_no <= 3 %}rank-top{% endif %}">
-                                    {{ item.rank_no }}
-                                </span>
-                            </td>
-                            <td>
-                                <a href="{% url 'books:book_detail' item.id %}" class="text-decoration-none">
-                                    {{ item.title }}
-                                </a>
-                            </td>
-                            <td class="text-end">¥{{ item.price|floatformat:2 }}</td>
-                            <td class="text-end">{{ item.rating|default:"—" }}</td>
-                        </tr>
-                    {% endfor %}
-                    </tbody>
-                </table>
+    <div class="col-lg-7">
+        <div class="card h-100">
+            <div class="card-header bg-white fw-semibold">最新总榜 Top 10</div>
+            <div class="card-body p-0">
+                {% if top_books %}
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light">
+                            <tr>
+                                <th class="text-center" style="width: 70px;">排名</th>
+                                <th>书名</th>
+                                <th class="text-end">价格</th>
+                                <th class="text-end">评分</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            {% for item in top_books %}
+                                <tr>
+                                    <td class="text-center">
+                                        <span class="rank-badge {% if item.rank_no <= 3 %}rank-top{% endif %}">
+                                            {{ item.rank_no }}
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <a href="{% url 'books:book_detail' item.id %}" class="text-decoration-none">
+                                            {{ item.title }}
+                                        </a>
+                                    </td>
+                                    <td class="text-end">¥{{ item.price|floatformat:2 }}</td>
+                                    <td class="text-end">{{ item.rating|default:"—" }}</td>
+                                </tr>
+                            {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                {% else %}
+                    <div class="p-4 text-muted">
+                        暂无榜单数据。先运行 <code>python manage.py init_demo</code> 导入数据。
+                    </div>
+                {% endif %}
             </div>
-        {% else %}
-            <div class="p-4 text-muted">
-                暂无榜单数据。先运行 <code>python manage.py seed_data</code>，或导入爬虫数据后生成榜单快照。
-            </div>
-        {% endif %}
+        </div>
     </div>
 </div>
 
 {{ publisher_chart|json_script:"publisher-chart-data" }}
 {{ price_chart|json_script:"price-chart-data" }}
+{{ source_dist|json_script:"source-chart-data" }}
 {% endblock %}
 
 {% block extra_js %}
@@ -140,6 +177,7 @@
     (function () {
         const publisherData = JSON.parse(document.getElementById("publisher-chart-data").textContent);
         const priceData = JSON.parse(document.getElementById("price-chart-data").textContent);
+        const sourceData = JSON.parse(document.getElementById("source-chart-data").textContent);
         const charts = [];
 
         const publisherEl = document.getElementById("publisherChart");
@@ -180,6 +218,26 @@
                     label: {formatter: "{b}\n{c} 本"},
                     data: priceData.labels.map(function (name, index) {
                         return {name: name, value: priceData.values[index]};
+                    })
+                }]
+            });
+            charts.push(chart);
+        }
+
+        const sourceEl = document.getElementById("sourceChart");
+        if (sourceEl && sourceData.labels.length) {
+            const chart = echarts.init(sourceEl);
+            chart.setOption({
+                color: ["#2f6fdd", "#f6c85f", "#7bc8a4"],
+                tooltip: {trigger: "item", formatter: "{b}<br/>{c} 本（{d}%）"},
+                legend: {bottom: 0, left: "center"},
+                series: [{
+                    type: "pie",
+                    radius: ["40%", "66%"],
+                    center: ["50%", "44%"],
+                    label: {formatter: "{b}\n{c} 本"},
+                    data: sourceData.labels.map(function (name, index) {
+                        return {name: name, value: sourceData.values[index]};
                     })
                 }]
             });

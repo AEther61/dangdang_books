@@ -1,10 +1,19 @@
-# 当当网畅销图书信息管理与分析
+# 多源图书信息管理与比价分析
 
-《高级数据库开发》课程小组项目。使用 **Django + MySQL** 完成图书数据的采集、存储、展示和简单分析。
+《高级数据库开发》课程小组项目。使用 **Django + MySQL** 完成图书数据的采集、存储、展示和**多源比价分析**。
 
-**数据来源：真实爬取。** 仓库自带 5400 条当当畅销榜数据（44 个分类 + 2026 年 1~10 月月榜），`data/books.jsonl` 即为标准数据集，clone 后无需重新爬取。`seed_data.py` 的模拟数据仅作为离线兜底保留。
+**数据来源：两站真实爬取。** 仓库自带当当 + 豆瓣两个来源：
 
-当前版本以“能演示”为目标：**真实榜单数据 + 3 个核心页面**，不做登录、不做自定义增删改后台、不做 PPT 和演示视频。
+| 来源 | 数据量 | 说明 |
+|---|---|---|
+| 当当 | 5400 条店铺榜数据（44 个分类 × 11 个时间周期） | `data/books.jsonl` |
+| 豆瓣读书 | 8002 条标签榜数据（25 个标签） | `data/books_douban.jsonl` |
+
+两站数据按**归一化书名**自动合并同一本书，形成 **269 本有「当当价 vs 豆瓣价」的比价书**。
+
+核心能力：**多来源筛选**（首页图表 / 列表都可按来源切换）+ **同书跨站合并** + **多方比价**。
+
+当前版本以“能演示”为目标：**真实榜单数据 + 多源比价 + 3 个核心页面**，不做登录、不做自定义增删改后台、不做 PPT 和演示视频。
 
 ## 1. 技术栈
 
@@ -30,20 +39,22 @@ dangdang_books/
 │   ├── urls.py
 │   └── __init__.py           # 注册 PyMySQL
 ├── books/                    # 核心应用
-│   ├── models.py             # 9 张表
-│   ├── views.py
+│   ├── models.py             # 10 张表（含 BookSource 多源比价表）
+│   ├── views.py              # 仪表盘 / 列表 / 详情（支持来源筛选）
 │   ├── urls.py
-│   ├── queries.py            # 仪表盘原生 SQL
+│   ├── queries.py            # 仪表盘原生 SQL（支持来源筛选）
 │   ├── admin.py
 │   └── management/commands/
-│       ├── init_demo.py      # 一键建表+导入数据
-│       ├── seed_data.py      # 生成 120 条模拟数据（备用）
-│       └── import_books.py   # 导入 JSONL 榜单数据
+│       ├── init_demo.py      # 一键建表 + 导入多源数据 + 合并
+│       ├── merge_sources.py  # 跨站合并（同书多源）
+│       ├── import_books.py   # 导入 JSONL（支持多来源）
+│       └── seed_data.py      # 生成 120 条模拟数据（备用）
 ├── scraper/
-│   └── fetch_ranking.py      # 当当榜单采集脚本
-├── templates/                # 页面模板
+│   ├── fetch_ranking.py      # 当当榜单采集脚本
+│   └── fetch_douban.py       # 豆瓣读书标签采集脚本
+├── templates/                # 页面模板（含来源筛选、多方比价）
 ├── static/css/style.css
-├── data/                     # 榜单数据（JSONL）
+├── data/                     # 榜单数据（JSONL）：books.jsonl / books_douban.jsonl
 ├── docs/                     # E-R 图、表结构说明、实验脚本
 └── scripts/init_db.sql
 ```
@@ -103,17 +114,19 @@ DB_PORT=3306
 
 ### 3.4 一键初始化数据（推荐）
 
-建表 + 导入榜单数据 + 补价格历史，**一条命令搞定**：
+建表 + 导入当当/豆瓣双源数据 + 跨站合并 + 补价格历史，**一条命令搞定**：
 
 ```bash
 python manage.py init_demo
 ```
 
-这条命令读取仓库里的 `data/books.jsonl`（**5400 条真实爬取的当当榜单数据，已随仓库提交，不用重新爬**），完成：
+这条命令读取仓库里的两份标准数据，完成：
 
 1. `migrate` 建表
-2. `import_books` 导入图书、作者、出版社、分类、榜单快照
-3. 为每本书补一条初始价格记录
+2. `import_books` 导入**当当**数据（`data/books.jsonl`，5400 条）
+3. `import_books` 导入**豆瓣**数据（`data/books_douban.jsonl`，8002 条）
+4. `merge_sources` 跨站合并（按归一化书名匹配同一本书）
+5. 为每本书补一条初始价格记录
 
 重复执行不会重复插入；想彻底重置为仓库里的标准数据：
 
@@ -125,14 +138,15 @@ python manage.py init_demo --reset
 
 | 内容 | 数量 |
 |---|---|
-| 图书 | 4467 |
-| 作者 | 4922 |
-| 出版社 | 372 |
-| 排行榜分类 | 44（总榜 + 43 个一级分类） |
-| 榜单记录 | 5400（含 2026 年 1~10 月月榜 + 近 7 日榜） |
-| 时间周期 | 11（10 个月榜 + 当期近 7 日） |
-| 价格历史 | 4467 |
-| 采集日志 | 1 |
+| 图书 | 11961（当当 4467 + 豆瓣 7494） |
+| 多源比价图书 | **269**（同时有当当价和豆瓣价） |
+| BookSource（来源记录） | 12230 |
+| 作者 | 4922+ |
+| 出版社 | 372+ |
+| 排行榜分类 | 44（当当分类）+ 25（豆瓣标签） |
+| 榜单记录 | 5400（当当，含 11 个时间周期） |
+| 价格历史 | 10747（有价格的图书） |
+| 采集日志 | 多条 |
 
 > 离线兜底：`python manage.py migrate` + `python manage.py seed_data` 会生成 120 条**模拟**数据，仅在没有网络、需要快速看页面时使用，**不是**项目的标准数据。
 
@@ -225,13 +239,38 @@ python manage.py runserver
 
 完整 43 个分类见 `data/books.jsonl` 的 `categories` 字段。
 
-### 4.2 重新采集
+### 4.2 豆瓣数据（第二个来源）
+
+`data/books_douban.jsonl` 来自豆瓣读书「按标签」图书列表页，是第二个数据来源。
+
+- 来源：豆瓣读书 `https://book.douban.com/tag/<标签>`
+- 规模：**8002 条，25 个标签**（小说/文学/历史/心理学/哲学/社会学/传记/艺术/政治/宗教/数学/科学/科普/经济学/管理/经济/金融/投资/营销/创业/互联网/编程/算法/设计/中国历史）
+- 每个标签最多 50 页 × 20 条 = **1000 条上限**
+- 字段：书名、豆瓣 ID、价格、评分、评论数、作者、出版社、出版日期、封面、详情页链接
+
+### 4.3 跨站合并（同书多源）
+
+同一个网站之间不同站点的同一本书，用**归一化书名**匹配后合并：
+
+- 归一化规则：全角转半角 → 去掉括号内容（副标题）→ 去掉标点空格 → 小写
+- 例：`局外人 / 加缪`（豆瓣）↔ `局外人 / 加缪`（当当）
+- 合并结果：**269 本**同时拥有当当 + 豆瓣两个来源的比价数据
+
+合并后：
+- `book` 表里是合并后的"标准图书"（`source` 字段记主来源）
+- `book_source` 表里保存每站各自的价格 / 评分 / 评论数 / 原页面链接
+- 详情页「多方比价」表展示 `book_source` 的数据
+
+### 4.4 重新采集
 
 需要更新数据时再跑采集脚本：
 
 ```bash
-# 全部分类 × 5 页 + 2026 年 1-10 月月榜（当前标准数据的抓法）
+# 当当：全部分类 × 5 页 + 2026 年 1-10 月月榜
 python scraper/fetch_ranking.py --all-categories --months 2026:1-10 --pages 5
+
+# 豆瓣：25 个标签 × 20 页
+python scraper/fetch_douban.py --only "小说,文学,历史,心理学,哲学,社会学,传记,艺术,政治,宗教,数学,科学,科普,经济学,管理,经济,金融,投资,营销,创业,互联网,编程,算法,设计,中国历史" --pages 20
 
 # 只抓总榜 5 页（100 条）
 python scraper/fetch_ranking.py
@@ -241,9 +280,10 @@ python scraper/fetch_ranking.py --only 童书,小说,历史 --pages 3
 
 # 断点续爬：中断后重跑会自动跳过已抓过的组合
 python scraper/fetch_ranking.py --all-categories --months 2026:1-10 --resume
+python scraper/fetch_douban.py --resume
 ```
 
-实现要点：
+实现要点（当当）：
 
 - 分类编码**不硬编码**，运行时从榜单页导航自动发现
 - 页面是 GBK 编码，已显式指定
@@ -252,9 +292,17 @@ python scraper/fetch_ranking.py --all-categories --months 2026:1-10 --resume
 - 月榜无数据的月份（如未结束的当月）自动跳过
 - 每页间隔 0.8 秒；只抓公开榜单信息，不绕过登录/验证码
 
+实现要点（豆瓣）：
+
+- 豆瓣页面 utf-8 编码
+- 豆瓣的 `.pub` 字段是“作者 / 出版社 / 日期 / 价格”混排，需要用正则拆分
+- 读者注意：`1993.11` 这种“年份.月份”可能被误当价格，已做修正
+- 豆瓣部分条目无价格（约 15%），导入时 price 可为空
+- 每页间隔 1.0 秒，遇 403 会退避重试
+
 如果采集后分类名有变化，可执行 `python scraper/normalize_categories.py` 统一分类名。
 
-### 4.3 导入任意 JSONL
+### 4.5 导入任意 JSONL
 
 ```bash
 python manage.py import_books data/books.jsonl --source dangdang
@@ -271,9 +319,16 @@ python manage.py import_books data/books.jsonl --source dangdang
 
 | 页面 | 路由 | 数据来源 |
 |---|---|---|
-| 仪表盘 | `/` | `book`、`publisher`、`author`、`ranking_snapshot` 聚合查询 |
-| 图书列表 | `/books/` | `book` + `book_author` + `book_category`，支持搜索/分类/排序/分页 |
-| 图书详情 | `/books/<id>/` | `book`、`ranking_snapshot`、`price_history` |
+| 仪表盘 | `/` | `book`、`publisher`、`author`、`ranking_snapshot`、`book_source` 聚合查询，**支持 `?source=all\|dangdang\|douban` 来源筛选** |
+| 图书列表 | `/books/` | `book` + `book_author` + `book_category`，支持搜索/分类/排序/分页 + **来源筛选** |
+| 图书详情 | `/books/<id>/` | `book`、`book_source`（**多方比价**）、`ranking_snapshot`、`price_history` |
+
+**多源比价**：
+
+- 首页顶部有来源切换按钮（全部来源 / 当当 / 豆瓣读书）。切换后 5 个数字卡片、两个图表、Top10 榜都跟着变
+- 首页新增「来源网站分布」饼图（默认展示全部来源的总分布）
+- 图书列表新增「来源」列：多源书显示绿色「比价」标记
+- 图书详情新增「多方比价」卡片：列出各站价格、评分、评论数，标注「最低价」「最高分」，附原页面链接
 
 ## 6. 验收检查
 
@@ -281,11 +336,12 @@ python manage.py import_books data/books.jsonl --source dangdang
 [ ] python manage.py check 无报错
 [ ] python manage.py init_demo 无报错
 [ ] 数据来自 MySQL，不是 SQLite
-[ ] 至少有 100 条图书数据（当前为 4467 本图书、5400 条榜单记录）
-[ ] 数据来自真实爬取，data/books.jsonl 可追溯
-[ ] /            仪表盘能打开，有数字卡片和图表
-[ ] /books/      列表能显示数据、搜索、分类筛选、分页
-[ ] /books/<id>/ 详情能显示基本信息、榜单、价格历史
+[ ] 至少有 100 条图书数据（当前为 11961 本图书 / 12230 条 BookSource）
+[ ] 数据来自真实爬取，data/books.jsonl + data/books_douban.jsonl 可追溯
+[ ] 多源比价：269 本书同时有当当价和豆瓣价
+[ ] /            仪表盘能打开，有数字卡片和图表，支持来源筛选
+[ ] /books/      列表能显示数据、搜索、分类筛选、分页、来源筛选
+[ ] /books/<id>/ 详情能显示基本信息、多方比价、榜单、价格历史
 [ ] 能画出 E-R 图，讲清每张表存什么
 [ ] 能现场执行 1–2 条 SQL 查询
 ```
@@ -380,7 +436,7 @@ copy .env.example .env
 # 建空库
 mysql -u root -p < scripts/init_db.sql
 
-# 一条命令建表 + 导入仓库里的 5400 条真实榜单数据
+# 一条命令建表 + 导入当当 + 豆瓣双源数据 + 跨站合并
 python manage.py init_demo
 
 # 启动
@@ -395,7 +451,7 @@ PowerShell 用户把激活命令换成：
 
 `.env` 不进入 Git，每个人使用自己的本地数据库密码。
 
-> **不需要重新跑爬虫。** `data/books.jsonl` 已随仓库提交，`init_demo` 直接读它。只有想更新榜单时才执行 `scraper/fetch_ranking.py`。
+> **不需要重新跑爬虫。** `data/books.jsonl`（当当）和 `data/books_douban.jsonl`（豆瓣）已随仓库提交，`init_demo` 直接读它们。只有想更新榜单时才执行 `scraper/fetch_ranking.py` 或 `scraper/fetch_douban.py`。
 
 ### 9.3 每次开发：先同步，再开分支
 

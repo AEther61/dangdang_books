@@ -5,12 +5,19 @@ from .models import (
     Book,
     BookAuthor,
     BookCategory,
+    BookSource,
     Category,
     CrawlLog,
     PriceHistory,
     Publisher,
     RankingSnapshot,
 )
+
+
+class BookSourceInline(admin.TabularInline):
+    model = BookSource
+    extra = 0
+    fields = ["source", "price", "rating", "review_count", "source_id"]
 
 
 class BookAuthorInline(admin.TabularInline):
@@ -62,8 +69,9 @@ class BookAdmin(admin.ModelAdmin):
         "review_count",
         "publish_date",
         "is_active",
+        "source",
     ]
-    list_filter = ["publisher", "categories", "is_active"]
+    list_filter = ["publisher", "categories", "is_active", "source"]
     search_fields = ["title", "subtitle", "isbn", "authors__name", "publisher__name"]
     list_select_related = ["publisher"]
     date_hierarchy = "publish_date"
@@ -72,7 +80,16 @@ class BookAdmin(admin.ModelAdmin):
         BookCategoryInline,
         RankingSnapshotInline,
         PriceHistoryInline,
+        BookSourceInline,
     ]
+
+
+@admin.register(BookSource)
+class BookSourceAdmin(admin.ModelAdmin):
+    list_display = ["book", "source", "price", "rating", "review_count", "source_id"]
+    list_filter = ["source"]
+    search_fields = ["book__title", "source_id"]
+    list_select_related = ["book"]
 
 
 @admin.register(Category)

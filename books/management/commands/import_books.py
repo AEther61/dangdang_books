@@ -25,6 +25,7 @@ from books.models import (
     Book,
     BookAuthor,
     BookCategory,
+    BookSource,
     Category,
     CrawlLog,
     PriceHistory,
@@ -149,10 +150,18 @@ class Command(BaseCommand):
 
         price = _to_decimal(item.get("price"))
         if price is None:
-            raise ValueError("缺少有效的 price")
+            # 豆瓣部分条目没有定价，允许 price 为空（不参与价格统计，但评分等字段仍可用）
+            item_source_probe = str(item.get("source") or source or "dangdang").strip()
+            if item_source_probe != "douban":
+                raise ValueError("缺少有效的 price")
 
         isbn = str(item.get("isbn") or "").strip() or None
         dangdang_id = str(item.get("dangdang_id") or "").strip() or None
+        # 多来源：source 字段从数据里取；source_id 是站内 ID（豆瓣 subject id / 当当商品 ID）
+        item_source = str(item.get("source") or source or "dangdang").strip()
+        source_id = str(item.get("source_id") or item.get("douban_id") or "").strip()
+        if not source_id and item_source == "dangdang":
+            source_id = dangdang_id or ""
 
         publisher = None
         publisher_name = str(item.get("publisher") or "").strip()
@@ -164,6 +173,11 @@ class Command(BaseCommand):
             book = Book.objects.filter(isbn=isbn).first()
         if book is None and dangdang_id:
             book = Book.objects.filter(dangdang_id=dangdang_id).first()
+        # 豆瓣数据：按 source_id 找已有的、同来源的
+        if book is None and item_source == "douban" and source_id:
+            bs = BookSource.objects.filter(source="douban", source_id=source_id).first()
+            if bs:
+                book = bs.book
         if book is None:
             book = Book.objects.filter(title=title, publisher=publisher).first()
 
@@ -182,6 +196,7 @@ class Command(BaseCommand):
             "detail_url": str(item.get("detail_url") or "").strip(),
             "description": str(item.get("description") or "").strip(),
             "is_active": True,
+            "source": item_source,
         }
 
         if book is None:
@@ -194,9 +209,30 @@ class Command(BaseCommand):
                 elif field in ("publisher", "isbn", "dangdang_id"):
                     if value:
                         setattr(book, field, value)
+                elif field == "source":
+                    # 只在新书时设置；旧书保留主来源（合并后主来源是 dangdang）
+                    continue
                 elif item.get(field) not in (None, ""):
                     setattr(book, field, value)
             book.save()
+
+        # 写一条 BookSource：多方比价的原始记录
+        if item_source:
+            try:
+                BookSource.objects.update_or_create(
+                    book=book,
+                    source=item_source,
+                    defaults={
+                        "source_id": source_id,
+                        "source_url": str(item.get("source_url") or item.get("detail_url") or "").strip(),
+                        "price": price,
+                        "original_price": _to_decimal(item.get("original_price")),
+                        "rating": _to_decimal(item.get("rating")),
+                        "review_count": int(item.get("review_count") or 0),
+                    },
+                )
+            except Exception:
+                pass
 
         if "authors" in item:
             author_names = _as_list(item.get("authors"))
@@ -204,6 +240,8 @@ class Command(BaseCommand):
             seen_authors = set()
             cleaned = []
             for name in author_names:
+                # 豆瓣有些条目的作者字段是一整段长文本（多人合著），Author.name max_length=100
+                name = name[:100]
                 if name and name not in seen_authors:
                     seen_authors.add(name)
                     cleaned.append(name)

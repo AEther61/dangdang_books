@@ -40,7 +40,11 @@ class Author(models.Model):
 
 
 class Book(models.Model):
-    """图书主表，保存图书的基本信息和当前价格/评分。"""
+    """图书主表，保存图书的基本信息和当前价格/评分。
+
+    多来源：同一本书在当当、豆瓣等网站各有记录，放在 BookSource 表里。
+    这里的 price / rating 是"多方比价"取到的最优值（见 BookSource 的主来源规则）。
+    """
 
     dangdang_id = models.CharField(
         "当当商品ID", max_length=32, unique=True, null=True, blank=True
@@ -50,6 +54,10 @@ class Book(models.Model):
     isbn = models.CharField(
         "ISBN", max_length=20, unique=True, null=True, blank=True
     )
+    source = models.CharField(
+        "主来源", max_length=32, default="dangdang",
+        help_text="主要数据来源网站的标识，如 dangdang / douban",
+    )
     publisher = models.ForeignKey(
         Publisher,
         verbose_name="出版社",
@@ -58,7 +66,9 @@ class Book(models.Model):
         blank=True,
         related_name="books",
     )
-    price = models.DecimalField("当前价格", max_digits=10, decimal_places=2)
+    price = models.DecimalField(
+        "当前价格", max_digits=10, decimal_places=2, null=True, blank=True
+    )
     original_price = models.DecimalField(
         "原价", max_digits=10, decimal_places=2, null=True, blank=True
     )
@@ -272,6 +282,58 @@ class PriceHistory(models.Model):
 
     def __str__(self):
         return f"{self.book} {self.price} ({self.recorded_at:%Y-%m-%d})"
+
+
+class BookSource(models.Model):
+    """图书在某个网站上的原始记录 —— 多方比价的基础。
+
+    同一本书（Book）在当当、豆瓣各有一条 BookSource：
+    各自保存该站自己的价格、评分、评论数、详情链接。
+    """
+
+    SOURCE_CHOICES = [
+        ("dangdang", "当当"),
+        ("douban", "豆瓣读书"),
+    ]
+
+    book = models.ForeignKey(
+        Book,
+        verbose_name="图书",
+        on_delete=models.CASCADE,
+        related_name="sources",
+    )
+    source = models.CharField("来源网站", max_length=32, choices=SOURCE_CHOICES)
+    source_id = models.CharField("站内ID", max_length=64, blank=True, default="")
+    source_url = models.URLField("原页面地址", max_length=500, blank=True, default="")
+    price = models.DecimalField(
+        "该站价格", max_digits=10, decimal_places=2, null=True, blank=True
+    )
+    original_price = models.DecimalField(
+        "该站原价", max_digits=10, decimal_places=2, null=True, blank=True
+    )
+    rating = models.DecimalField(
+        "该站评分", max_digits=3, decimal_places=1, null=True, blank=True
+    )
+    review_count = models.PositiveIntegerField("该站评论数", default=0)
+    updated_at = models.DateTimeField("更新时间", auto_now=True)
+
+    class Meta:
+        db_table = "book_source"
+        verbose_name = "图书来源"
+        verbose_name_plural = "图书来源"
+        ordering = ["book", "source"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["book", "source"], name="uniq_book_source"
+            )
+        ]
+        indexes = [
+            models.Index(fields=["source"], name="idx_booksource_source"),
+            models.Index(fields=["source", "source_id"], name="idx_booksource_srcid"),
+        ]
+
+    def __str__(self):
+        return f"{self.book} @{self.source}"
 
 
 class CrawlLog(models.Model):

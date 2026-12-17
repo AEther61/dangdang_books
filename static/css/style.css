@@ -146,6 +146,18 @@ main {
     min-width: 0;
 }
 
+/* 图书列表的“图书”列：固定宽度，防止长作者名撑破表格。
+   注意：max-width 对 td（table-cell）无效（CSS 规范不适用），
+   所以要把宽度约束放在 td 里面的 div 上。 */
+.book-cell-inner {
+    width: 300px;
+}
+
+.book-cell-inner .text-truncate {
+    display: block;
+    max-width: 100%;
+}
+
 .text-decoration-line-through {
     text-decoration: line-through;
 }
