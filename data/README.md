@@ -4,14 +4,14 @@
 
 | 文件 | 来源 | 规模 | 抓取脚本 |
 |---|---|---|---|
-| `data/books.jsonl` | 当当畅销榜 | 5400 条 / 44 分类 / 11 时间周期 | `scraper/fetch_ranking.py` |
+| `data/books.jsonl` | 当当畅销榜 | 9608 条 / 44 分类 / 11 时间周期 | `scraper/fetch_ranking.py` |
 | `data/books_douban.jsonl` | 豆瓣读书标签榜 | 8002 条 / 25 标签 | `scraper/fetch_douban.py` |
 
 两者格式一致（每行一个 JSON 对象），只是多/少不同字段。导入后 `book_source` 表保存
-各站各自的价格、评分；按归一化书名自动合并同一本书（269 本多源比价书）。
+各站各自的价格、评分；按归一化书名自动合并同一本书（986 本多源比价书）。
 
 `data/books.jsonl` 是本项目的**标准数据集**：由 `scraper/fetch_ranking.py` 从当当畅销榜抓取，
-每行一个 JSON 对象，共 **5400 条**，覆盖 **44 个分类** 和 **11 个时间周期**。
+每行一个 JSON 对象，共 **9608 条**，覆盖 **44 个分类** 和 **11 个时间周期**。
 
 标准数据集随仓库提交，clone 后执行 `python manage.py init_demo` 即可直接导入，不需要重新爬。
 

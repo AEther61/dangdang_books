@@ -158,6 +158,44 @@ main {
     max-width: 100%;
 }
 
+/* 列表表格：固定布局，列宽恒定，避免翻页时列宽抖动、行参差不齐 */
+.book-table {
+    table-layout: fixed;
+    width: 100%;
+}
+
+.book-table .col-book {
+    width: 300px;
+}
+.book-table .col-publisher {
+    width: 110px;
+}
+.book-table .col-price {
+    width: 90px;
+}
+.book-table .col-rating {
+    width: 60px;
+}
+.book-table .col-review {
+    width: 80px;
+}
+.book-table .col-source {
+    width: 90px;
+}
+.book-table .col-date {
+    width: 100px;
+}
+.book-table .col-category {
+    width: 130px;
+}
+
+/* 表格单元格统一：内容溢出时截断，保证行高一致 */
+.book-table td {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
 .text-decoration-line-through {
     text-decoration: line-through;
 }

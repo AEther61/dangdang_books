@@ -10,6 +10,7 @@ SOURCE_CHOICES = [
     ("all", "全部来源"),
     ("dangdang", "当当"),
     ("douban", "豆瓣读书"),
+    ("weread", "微信读书"),
 ]
 
 

@@ -294,6 +294,7 @@ class BookSource(models.Model):
     SOURCE_CHOICES = [
         ("dangdang", "当当"),
         ("douban", "豆瓣读书"),
+        ("weread", "微信读书"),
     ]
 
     book = models.ForeignKey(

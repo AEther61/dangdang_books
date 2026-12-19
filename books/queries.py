@@ -7,9 +7,14 @@
 
 from django.db import connection
 
-# 来源筛选：None/'all' 表示全部；'dangdang' / 'douban' 表示单站
-VALID_SOURCES = {"all", "dangdang", "douban"}
-SOURCE_LABELS = {"all": "全部来源", "dangdang": "当当", "douban": "豆瓣读书"}
+# 来源筛选：None/'all' 表示全部；'dangdang' / 'douban' / 'weread' 表示单站
+VALID_SOURCES = {"all", "dangdang", "douban", "weread"}
+SOURCE_LABELS = {
+    "all": "全部来源",
+    "dangdang": "当当",
+    "douban": "豆瓣读书",
+    "weread": "微信读书",
+}
 
 
 def _fetch_all(sql, params=None):

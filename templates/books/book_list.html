@@ -60,7 +60,17 @@
 {% if page_obj.object_list %}
     <div class="card shadow-sm">
         <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
+            <table class="table table-hover align-middle mb-0 book-table">
+                <colgroup>
+                    <col class="col-book">
+                    <col class="col-publisher">
+                    <col class="col-price">
+                    <col class="col-rating">
+                    <col class="col-review">
+                    <col class="col-source">
+                    <col class="col-date">
+                    <col class="col-category">
+                </colgroup>
                 <thead class="table-light">
                 <tr>
                     <th>图书</th>
@@ -93,7 +103,9 @@
                                 </div>
                             </div>
                         </td>
-                        <td class="d-none d-lg-table-cell">{{ book.publisher.name|default:"—" }}</td>
+                        <td class="d-none d-lg-table-cell text-truncate" title="{{ book.publisher.name|default:"—" }}">
+                            {{ book.publisher.name|default:"—" }}
+                        </td>
                         <td class="text-end text-nowrap">
                             <span class="fw-semibold">¥{{ book.price|floatformat:2 }}</span>
                             {% if book.original_price %}
@@ -110,7 +122,7 @@
                             {% endif %}
                         </td>
                         <td class="text-end d-none d-md-table-cell">{{ book.review_count }}</td>
-                        <td class="d-none d-xl-table-cell">
+                        <td class="d-none d-xl-table-cell text-truncate" title="{{ book.source }}">
                             {% with n=book.sources.all|length %}
                                 {% if n >= 2 %}
                                     <span class="badge text-bg-success" title="有 {{ n }} 个来源，可比较价格">比价</span>
@@ -120,7 +132,7 @@
                             {% endwith %}
                         </td>
                         <td class="d-none d-xl-table-cell text-nowrap">{{ book.publish_date|date:"Y-m-d"|default:"—" }}</td>
-                        <td class="d-none d-xl-table-cell">
+                        <td class="d-none d-xl-table-cell text-truncate">
                             {% for category in book.categories.all %}
                                 <span class="badge text-bg-light border">{{ category.name }}</span>
                             {% empty %}

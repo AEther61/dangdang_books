@@ -1,17 +1,18 @@
 """
-一条命令初始化演示环境：建表 + 导入多源数据 + 跨站合并 + 补价格历史。
+一条命令初始化演示环境：建表 + 导入三源数据 + 跨站合并 + 生成各来源总榜 + 补价格历史。
 
 用法：
-    python manage.py init_demo              # 用 data/books.jsonl + data/books_douban.jsonl
+    python manage.py init_demo              # 用 data/books*.jsonl
     python manage.py init_demo --reset      # 先清空业务表再导入
 
 流程：
   1. migrate 建表
   2. 导入当当数据（data/books.jsonl）
   3. 导入豆瓣数据（data/books_douban.jsonl）
-  4. 回填当当的 BookSource
+  4. 导入微信读书数据（data/books_weread.jsonl）
   5. 跨站合并（按归一化标题匹配同一本书）
-  6. 补价格历史
+  6. 生成豆瓣/微信读书"总榜"（按评分排序）
+  7. 补价格历史
 
 适合别人 clone 项目后直接跑起来，不需要手工执行多个脚本。
 """
@@ -28,64 +29,60 @@ from books.models import Book, BookSource, PriceHistory
 
 
 class Command(BaseCommand):
-    help = "一键初始化演示数据：migrate + 导入多源数据 + 合并 + 补价格历史"
+    help = "一键初始化演示数据：migrate + 导入三源数据 + 合并 + 生成总榜 + 补价格历史"
 
     def add_arguments(self, parser):
-        parser.add_argument(
-            "--data",
-            default="data/books.jsonl",
-            help="当当榜单 JSONL 路径，默认 data/books.jsonl",
-        )
-        parser.add_argument(
-            "--douban-data",
-            default="data/books_douban.jsonl",
-            help="豆瓣榜单 JSONL 路径，默认 data/books_douban.jsonl",
-        )
-        parser.add_argument(
-            "--reset",
-            action="store_true",
-            help="导入前先清空业务表（会删除现有数据）",
-        )
-        parser.add_argument(
-            "--skip-douban",
-            action="store_true",
-            help="只导入当当数据，不导入豆瓣",
-        )
+        parser.add_argument("--data", default="data/books.jsonl", help="当当 JSONL 路径")
+        parser.add_argument("--douban-data", default="data/books_douban.jsonl", help="豆瓣 JSONL 路径")
+        parser.add_argument("--weread-data", default="data/books_weread.jsonl", help="微信读书 JSONL 路径")
+        parser.add_argument("--reset", action="store_true", help="导入前先清空业务表")
+        parser.add_argument("--skip-douban", action="store_true", help="跳过豆瓣数据")
+        parser.add_argument("--skip-weread", action="store_true", help="跳过微信读书数据")
 
     def handle(self, *args, **options):
-        data_path = Path(options["data"])
-        if not data_path.is_absolute():
-            data_path = settings.BASE_DIR / data_path
+        data_path = self._resolve(options["data"])
         if not data_path.exists():
             self.stderr.write(f"找不到数据文件：{data_path}")
             return
+        douban_path = self._resolve(options["douban_data"])
+        weread_path = self._resolve(options["weread_data"])
 
-        douban_path = Path(options["douban_data"])
-        if not douban_path.is_absolute():
-            douban_path = settings.BASE_DIR / douban_path
-
-        self.stdout.write("[1/5] 建表 ...")
+        self.stdout.write("[1/6] 建表 ...")
         call_command("migrate", verbosity=0)
 
         if options["reset"]:
             self.stdout.write("      清空业务表 ...")
             self._reset()
 
-        self.stdout.write("[2/5] 导入当当榜单数据 ...")
+        self.stdout.write("[2/6] 导入当当榜单数据 ...")
         call_command("import_books", str(data_path), source="dangdang")
 
+        step = 3
         if not options["skip_douban"] and douban_path.exists():
-            self.stdout.write("[3/5] 导入豆瓣榜单数据 ...")
+            self.stdout.write(f"[{step}/6] 导入豆瓣榜单数据 ...")
             call_command("import_books", str(douban_path), source="douban")
-
-            self.stdout.write("[4/5] 跨站合并（同书多源） + 生成豆瓣总榜 ...")
-            call_command("merge_sources")
-            call_command("build_douban_ranking")
+            step += 1
         else:
-            self.stdout.write("[3/5] 跳过豆瓣数据")
-            self.stdout.write("[4/5] 跳过跨站合并")
+            self.stdout.write(f"[{step}/6] 跳过豆瓣数据")
+            step += 1
 
-        self.stdout.write("[5/5] 补价格历史 ...")
+        if not options["skip_weread"] and weread_path.exists():
+            self.stdout.write(f"[{step}/6] 导入微信读书数据 ...")
+            call_command("import_books", str(weread_path), source="weread")
+            step += 1
+        else:
+            self.stdout.write(f"[{step}/6] 跳过微信读书数据")
+            step += 1
+
+        self.stdout.write(f"[{step}/6] 跨站合并 + 生成各来源总榜 ...")
+        call_command("merge_sources")
+        if not options["skip_douban"]:
+            call_command("build_ranking", source="douban")
+        if not options["skip_weread"]:
+            call_command("build_ranking", source="weread")
+        step += 1
+
+        self.stdout.write(f"[{step}/6] 补价格历史 ...")
         created = self._seed_price_history()
         self.stdout.write(
             self.style.SUCCESS(
@@ -93,6 +90,10 @@ class Command(BaseCommand):
                 f"{BookSource.objects.count()} 条，新增价格记录 {created} 条。"
             )
         )
+
+    def _resolve(self, p):
+        p = Path(p)
+        return p if p.is_absolute() else settings.BASE_DIR / p
 
     def _reset(self):
         tables = [

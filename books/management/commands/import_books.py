@@ -150,9 +150,9 @@ class Command(BaseCommand):
 
         price = _to_decimal(item.get("price"))
         if price is None:
-            # 豆瓣部分条目没有定价，允许 price 为空（不参与价格统计，但评分等字段仍可用）
+            # 豆瓣/微信读书部分条目没有定价，允许 price 为空（不参与价格统计，但评分等字段仍可用）
             item_source_probe = str(item.get("source") or source or "dangdang").strip()
-            if item_source_probe != "douban":
+            if item_source_probe not in ("douban", "weread"):
                 raise ValueError("缺少有效的 price")
 
         isbn = str(item.get("isbn") or "").strip() or None
@@ -173,9 +173,9 @@ class Command(BaseCommand):
             book = Book.objects.filter(isbn=isbn).first()
         if book is None and dangdang_id:
             book = Book.objects.filter(dangdang_id=dangdang_id).first()
-        # 豆瓣数据：按 source_id 找已有的、同来源的
-        if book is None and item_source == "douban" and source_id:
-            bs = BookSource.objects.filter(source="douban", source_id=source_id).first()
+        # 多来源：按 source_id 找已有的、同来源的（豆瓣 / 微信读书）
+        if book is None and item_source in ("douban", "weread") and source_id:
+            bs = BookSource.objects.filter(source=item_source, source_id=source_id).first()
             if bs:
                 book = bs.book
         if book is None:
