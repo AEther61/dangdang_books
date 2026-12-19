@@ -1,0 +1,627 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}比价与异动分析 · 书脉 BookPulse 多源图书比价分析{% endblock %}
+
+{% block content %}
+{# ---- Hero ---- #}
+<section class="bp-hero bp-reveal">
+    <div class="d-flex flex-wrap justify-content-between align-items-end gap-3">
+        <div>
+            <div class="bp-eyebrow">
+                <span class="bp-live-dot"></span>
+                MySQL 8.0 Analytical SQL Showcase
+            </div>
+            <h1 class="bp-hero-title">多源比价与榜单异动分析</h1>
+            <p class="bp-hero-sub">
+                底层直接调用 MySQL 8.0 分析视图（<code>v_multi_source_comparison</code>）与窗口函数视图（<code>v_monthly_rank_momentum</code>），每个模块支持一键展开并复制底层 SQL。
+            </p>
+        </div>
+        <a class="bp-btn-emerald" href="{% url 'books:book_list' %}?multi=2">
+            <span>浏览全部多源图书</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="5" y1="12" x2="19" y2="12"/>
+                <polyline points="12 5 19 12 12 19"/>
+            </svg>
+        </a>
+    </div>
+</section>
+
+{# ---- Anchor Quick Jump Nav ---- #}
+<div class="bp-anchor-nav bp-reveal bp-delay-1">
+    <a href="#sec-overview" class="bp-anchor-pill">
+        <span class="bp-dot" style="background: var(--bp-brand);"></span>平台均价与口径
+    </a>
+    <a href="#sec-discount" class="bp-anchor-pill">
+        <span class="bp-dot" style="background: var(--bp-vermilion);"></span>纸书超值折扣
+    </a>
+    <a href="#sec-divergence" class="bp-anchor-pill">
+        <span class="bp-dot" style="background: var(--bp-amber-bright);"></span>口碑分歧 &amp; 纸电价差
+    </a>
+    <a href="#sec-momentum" class="bp-anchor-pill">
+        <span class="bp-dot" style="background: var(--bp-emerald);"></span>窗口函数榜单异动
+    </a>
+</div>
+
+{# ---- Core KPI Bento Row ---- #}
+<div class="row g-3 mb-4 bp-reveal bp-delay-2">
+    <div class="col-6 col-lg">
+        <div class="bp-kpi-card kpi-emerald">
+            <div class="bp-kpi-top">
+                <div class="bp-kpi-label">多源比价书总数</div>
+                <div class="bp-kpi-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>
+                    </svg>
+                </div>
+            </div>
+            <div class="bp-kpi-value" style="color: var(--bp-emerald);" data-countup>{{ summary.total_multi|default:0 }}</div>
+            <div class="bp-kpi-foot">覆盖 ≥2 个平台</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg">
+        <div class="bp-kpi-card kpi-blue">
+            <div class="bp-kpi-top">
+                <div class="bp-kpi-label">三站齐全图书</div>
+                <div class="bp-kpi-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polygon points="12 2 2 7 12 12 22 7 12 2"/>
+                        <polyline points="2 17 12 22 22 17"/>
+                        <polyline points="2 12 12 17 22 12"/>
+                    </svg>
+                </div>
+            </div>
+            <div class="bp-kpi-value" style="color: var(--bp-brand);" data-countup>{{ summary.three_source_count|default:0 }}</div>
+            <div class="bp-kpi-foot">当当 + 豆瓣 + 微信</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg">
+        <div class="bp-kpi-card kpi-vermilion">
+            <div class="bp-kpi-top">
+                <div class="bp-kpi-label">纸书平均折扣</div>
+                <div class="bp-kpi-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="19" y1="5" x2="5" y2="19"/>
+                        <circle cx="6.5" cy="6.5" r="2.5"/>
+                        <circle cx="17.5" cy="17.5" r="2.5"/>
+                    </svg>
+                </div>
+            </div>
+            <div class="bp-kpi-value" {% if summary.avg_dangdang_discount is not None %}data-countup{% endif %}>
+                {% if summary.avg_dangdang_discount is not None %}{{ summary.avg_dangdang_discount }} 折{% else %}—{% endif %}
+            </div>
+            <div class="bp-kpi-foot">当当现价 / 豆瓣定价</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg">
+        <div class="bp-kpi-card kpi-slate">
+            <div class="bp-kpi-top">
+                <div class="bp-kpi-label">跨站平均价差</div>
+                <div class="bp-kpi-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="12" y1="1" x2="12" y2="23"/>
+                        <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+                    </svg>
+                </div>
+            </div>
+            <div class="bp-kpi-value" {% if summary.avg_price_spread is not None %}data-countup{% endif %}>
+                {% if summary.avg_price_spread is not None %}¥{{ summary.avg_price_spread|floatformat:2 }}{% else %}—{% endif %}
+            </div>
+            <div class="bp-kpi-foot">多源最高 − 最低</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg">
+        <div class="bp-kpi-card kpi-amber">
+            <div class="bp-kpi-top">
+                <div class="bp-kpi-label">跨站平均评分差</div>
+                <div class="bp-kpi-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+                    </svg>
+                </div>
+            </div>
+            <div class="bp-kpi-value" {% if summary.avg_rating_spread is not None %}data-countup{% endif %}>
+                {% if summary.avg_rating_spread is not None %}{{ summary.avg_rating_spread|floatformat:2 }} 分{% else %}—{% endif %}
+            </div>
+            <div class="bp-kpi-foot">读者口碑分歧均值</div>
+        </div>
+    </div>
+</div>
+
+{# ---- Section 1: Platform Comparison Chart & Caliber Explainer ---- #}
+<section id="sec-overview" class="row g-4 mb-4 bp-section-anchor bp-reveal bp-delay-3">
+    <div class="col-lg-7">
+        <div class="bp-card h-100">
+            <div class="bp-card-header">
+                <h2 class="bp-card-title">
+                    <span class="bp-accent-bar"></span>
+                    <span>三平台均价与平均评分对比</span>
+                </h2>
+                <span class="bp-card-subtitle">柱状：均价 (¥) · 折线：均分 (0–10)</span>
+            </div>
+            <div class="bp-card-body">
+                <div id="platformCompareChart" class="chart" style="height: 290px;"></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-5">
+        <div class="bp-card h-100 overflow-hidden">
+            <div class="bp-card-header">
+                <h2 class="bp-card-title">
+                    <span class="bp-accent-bar bp-accent-emerald"></span>
+                    <span>比价口径说明</span>
+                </h2>
+                <span class="bp-card-subtitle">为什么不能只看数字比大小</span>
+            </div>
+            <div class="p-0">
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                        <tr>
+                            <th>平台</th>
+                            <th>价格口径</th>
+                            <th class="text-end">均价</th>
+                            <th class="text-end">均分</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        {% for p in platform_stats %}
+                            <tr>
+                                <td>
+                                    <span class="bp-src-badge src-{{ p.source }}">
+                                        <span class="bp-dot bp-dot-{{ p.source }}"></span>{{ p.label }}
+                                    </span>
+                                </td>
+                                <td><span class="bp-tag-chip">{{ p.price_type }}</span></td>
+                                <td class="text-end tabular-nums fw-semibold">
+                                    {% if p.avg_price is not None %}¥{{ p.avg_price|floatformat:2 }}{% else %}—{% endif %}
+                                </td>
+                                <td class="text-end tabular-nums">
+                                    {% if p.avg_rating is not None %}
+                                        <span class="bp-rating-pill">★ {{ p.avg_rating }}</span>
+                                    {% else %}—{% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="bp-card-body pt-3" style="border-top: 1px solid var(--bp-border);">
+                <p class="small mb-0" style="color: var(--bp-ink-2); line-height: 1.7;">
+                    本系统严格区分<strong>纸书折扣价（当当）</strong>、<strong>出版社官方定价（豆瓣）</strong>与<strong>电子书价（微信读书）</strong>，分别产出“纸书折扣榜”“纸电价差榜”与“口碑分歧榜”，为读者选书比价与出版方渠道分析提供可落地依据。
+                </p>
+            </div>
+        </div>
+    </div>
+</section>
+
+{# ---- Module 1: Paper Book Best Discounts Top 15 ---- #}
+<section id="sec-discount" class="bp-card mb-4 overflow-hidden bp-section-anchor bp-reveal bp-delay-4">
+    <div class="bp-card-header">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <h2 class="bp-card-title">
+                <span class="bp-accent-bar bp-accent-vermilion"></span>
+                <span>纸书超值折扣 Top 15（当当纸书现价 vs 豆瓣官方定价）</span>
+            </h2>
+            <span class="bp-tech-badge">MySQL View</span>
+        </div>
+        <button class="bp-btn-ghost btn-sm" type="button"
+                data-bs-toggle="collapse" data-bs-target="#sqlDiscount">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="16 18 22 12 16 6"/>
+                <polyline points="8 6 2 12 8 18"/>
+            </svg>
+            <span>查看底层 SQL</span>
+        </button>
+    </div>
+    <div class="collapse" id="sqlDiscount">
+        <div class="bp-sql-panel">
+            <div class="bp-sql-toolbar">
+                <div class="d-flex align-items-center">
+                    <div class="bp-sql-dots"><span></span><span></span><span></span></div>
+                    <span class="bp-sql-label">v_multi_source_comparison · Discount Ranking</span>
+                </div>
+                <button type="button" class="bp-copy-btn js-copy-btn" data-copy-target="#sqlCodeDiscount">复制 SQL</button>
+            </div>
+            <pre class="sql-box"><code id="sqlCodeDiscount">{{ sql_snippets.discount }}</code></pre>
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+            <tr>
+                <th>书名</th>
+                <th class="d-none d-md-table-cell">出版社</th>
+                <th class="text-end text-nowrap">当当现价</th>
+                <th class="text-end text-nowrap">豆瓣定价</th>
+                <th class="text-end text-nowrap">微信电子书</th>
+                <th class="text-end text-nowrap">相对折扣</th>
+                <th class="text-end text-nowrap">立省</th>
+            </tr>
+            </thead>
+            <tbody>
+            {% for row in top_discounts %}
+                <tr>
+                    <td>
+                        <a href="{% url 'books:book_detail' row.book_id %}" class="text-decoration-none fw-semibold" style="color: var(--bp-ink);">
+                            {{ row.title|truncatechars:34 }}
+                        </a>
+                    </td>
+                    <td class="d-none d-md-table-cell small" style="color: var(--bp-muted);">{{ row.publisher_name|default:"—" }}</td>
+                    <td class="text-end tabular-nums fw-bold" style="color: var(--bp-vermilion);">¥{{ row.dangdang_price|floatformat:2 }}</td>
+                    <td class="text-end tabular-nums" style="color: var(--bp-muted);">¥{{ row.douban_price|floatformat:2 }}</td>
+                    <td class="text-end tabular-nums">{% if row.weread_price is not None %}¥{{ row.weread_price|floatformat:2 }}{% else %}—{% endif %}</td>
+                    <td class="text-end text-nowrap">
+                        <div class="d-inline-flex align-items-center gap-2">
+                            <span class="bp-meter-track d-none d-xl-inline-block" aria-hidden="true">
+                                <span class="bp-meter-fill" style="width: {% widthratio row.dangdang_vs_douban_discount 10 100 %}%;"></span>
+                            </span>
+                            <span class="bp-discount-pill">{{ row.dangdang_vs_douban_discount }}折</span>
+                        </div>
+                    </td>
+                    <td class="text-end text-nowrap tabular-nums fw-semibold" style="color: var(--bp-emerald);">
+                        省 ¥{{ row.saved_amount|floatformat:2 }}
+                    </td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="7" class="text-center p-4" style="color: var(--bp-muted);">暂无满足条件的数据。</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+{# ---- Modules 2 & 3: Rating Divergence + Paper vs E-book ---- #}
+<section id="sec-divergence" class="row g-4 mb-4 bp-section-anchor">
+    <div class="col-lg-6">
+        <div class="bp-card h-100 overflow-hidden">
+            <div class="bp-card-header">
+                <div class="d-flex align-items-center gap-2">
+                    <h2 class="bp-card-title">
+                        <span class="bp-accent-bar bp-accent-amber"></span>
+                        <span>跨站口碑分歧 Top 15</span>
+                    </h2>
+                    <span class="bp-tech-badge tech-amber">评分极差</span>
+                </div>
+                <button class="bp-btn-ghost btn-sm" type="button"
+                        data-bs-toggle="collapse" data-bs-target="#sqlRatingGap">SQL</button>
+            </div>
+            <div class="collapse" id="sqlRatingGap">
+                <div class="bp-sql-panel">
+                    <div class="bp-sql-toolbar">
+                        <div class="d-flex align-items-center">
+                            <div class="bp-sql-dots"><span></span><span></span><span></span></div>
+                            <span class="bp-sql-label">Rating Divergence</span>
+                        </div>
+                        <button type="button" class="bp-copy-btn js-copy-btn" data-copy-target="#sqlCodeRatingGap">复制 SQL</button>
+                    </div>
+                    <pre class="sql-box"><code id="sqlCodeRatingGap">{{ sql_snippets.rating_gap }}</code></pre>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover table-sm align-middle mb-0">
+                    <thead>
+                    <tr>
+                        <th>书名</th>
+                        <th class="text-end"><span class="bp-dot bp-dot-dangdang me-1"></span>当当</th>
+                        <th class="text-end"><span class="bp-dot bp-dot-douban me-1"></span>豆瓣</th>
+                        <th class="text-end"><span class="bp-dot bp-dot-weread me-1"></span>微信</th>
+                        <th class="text-end">极差</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    {% for row in rating_divergences %}
+                        <tr>
+                            <td>
+                                <a href="{% url 'books:book_detail' row.book_id %}" class="text-decoration-none fw-medium" style="color: var(--bp-ink);">
+                                    {{ row.title|truncatechars:22 }}
+                                </a>
+                            </td>
+                            <td class="text-end tabular-nums">{{ row.dangdang_rating|default:"—" }}</td>
+                            <td class="text-end tabular-nums">{{ row.douban_rating|default:"—" }}</td>
+                            <td class="text-end tabular-nums">{{ row.weread_rating|default:"—" }}</td>
+                            <td class="text-end"><span class="bp-rating-pill">{{ row.rating_spread|floatformat:1 }}</span></td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="5" class="text-center p-4" style="color: var(--bp-muted);">暂无数据。</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="bp-card h-100 overflow-hidden">
+            <div class="bp-card-header">
+                <div class="d-flex align-items-center gap-2">
+                    <h2 class="bp-card-title">
+                        <span class="bp-accent-bar bp-accent-azure"></span>
+                        <span>纸电价差对比 Top 15</span>
+                    </h2>
+                    <span class="bp-tech-badge">纸书 vs 电子书</span>
+                </div>
+                <button class="bp-btn-ghost btn-sm" type="button"
+                        data-bs-toggle="collapse" data-bs-target="#sqlPaperEbook">SQL</button>
+            </div>
+            <div class="collapse" id="sqlPaperEbook">
+                <div class="bp-sql-panel">
+                    <div class="bp-sql-toolbar">
+                        <div class="d-flex align-items-center">
+                            <div class="bp-sql-dots"><span></span><span></span><span></span></div>
+                            <span class="bp-sql-label">Paper vs E-book Spread</span>
+                        </div>
+                        <button type="button" class="bp-copy-btn js-copy-btn" data-copy-target="#sqlCodePaperEbook">复制 SQL</button>
+                    </div>
+                    <pre class="sql-box"><code id="sqlCodePaperEbook">{{ sql_snippets.paper_ebook }}</code></pre>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover table-sm align-middle mb-0">
+                    <thead>
+                    <tr>
+                        <th>书名</th>
+                        <th class="text-end">当当纸书</th>
+                        <th class="text-end">微信电子书</th>
+                        <th class="text-end">差价（纸−电）</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    {% for row in paper_vs_ebook %}
+                        <tr>
+                            <td>
+                                <a href="{% url 'books:book_detail' row.book_id %}" class="text-decoration-none fw-medium" style="color: var(--bp-ink);">
+                                    {{ row.title|truncatechars:22 }}
+                                </a>
+                            </td>
+                            <td class="text-end tabular-nums">¥{{ row.dangdang_price|floatformat:2 }}</td>
+                            <td class="text-end tabular-nums">¥{{ row.weread_price|floatformat:2 }}</td>
+                            <td class="text-end text-nowrap">
+                                {% if row.paper_vs_ebook_diff > 0 %}
+                                    <span class="bp-diff-pill bp-diff-ebook">电省 ¥{{ row.paper_vs_ebook_diff|floatformat:2 }}</span>
+                                {% else %}
+                                    <span class="bp-diff-pill bp-diff-paper">纸省 ¥{{ row.paper_vs_ebook_diff|floatformat:2|cut:"-" }}</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="4" class="text-center p-4" style="color: var(--bp-muted);">暂无数据。</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</section>
+
+{# ---- Modules 4 & 5: Window Functions Monthly Rank Momentum ---- #}
+<section id="sec-momentum" class="row g-4 bp-section-anchor">
+    <div class="col-lg-6">
+        <div class="bp-card h-100 overflow-hidden">
+            <div class="bp-card-header">
+                <div class="d-flex align-items-center gap-2">
+                    <h2 class="bp-card-title">
+                        <span class="bp-accent-bar bp-accent-emerald"></span>
+                        <span>月榜排名飙升黑马 Top 12</span>
+                    </h2>
+                    <span class="bp-tech-badge tech-dark">LAG() 窗口函数</span>
+                </div>
+                <button class="bp-btn-ghost btn-sm" type="button"
+                        data-bs-toggle="collapse" data-bs-target="#sqlRisers">SQL</button>
+            </div>
+            <div class="collapse" id="sqlRisers">
+                <div class="bp-sql-panel">
+                    <div class="bp-sql-toolbar">
+                        <div class="d-flex align-items-center">
+                            <div class="bp-sql-dots"><span></span><span></span><span></span></div>
+                            <span class="bp-sql-label">v_monthly_rank_momentum · LAG()</span>
+                        </div>
+                        <button type="button" class="bp-copy-btn js-copy-btn" data-copy-target="#sqlCodeRisers">复制 SQL</button>
+                    </div>
+                    <pre class="sql-box"><code id="sqlCodeRisers">{{ sql_snippets.risers }}</code></pre>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover table-sm align-middle mb-0">
+                    <thead>
+                    <tr>
+                        <th>书名</th>
+                        <th class="text-nowrap">周期变化</th>
+                        <th class="text-end">名次跃迁</th>
+                        <th class="text-end">上升</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    {% for row in rank_risers %}
+                        <tr>
+                            <td>
+                                <a href="{% url 'books:book_detail' row.book_id %}" class="text-decoration-none fw-medium" style="color: var(--bp-ink);">
+                                    {{ row.title|truncatechars:20 }}
+                                </a>
+                            </td>
+                            <td class="small tabular-nums text-nowrap" style="color: var(--bp-muted);">
+                                {{ row.prev_date|date:"m-d" }} → {{ row.snapshot_date|date:"m-d" }}
+                            </td>
+                            <td class="text-end text-nowrap">
+                                <span class="bp-rank-jump">#{{ row.prev_rank }} → #{{ row.rank_no }}</span>
+                            </td>
+                            <td class="text-end">
+                                <span class="bp-rise-badge">↑{{ row.rank_change }}</span>
+                            </td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="4" class="text-center p-4" style="color: var(--bp-muted);">暂无多期排名数据。</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="bp-card h-100 overflow-hidden">
+            <div class="bp-card-header">
+                <div class="d-flex align-items-center gap-2">
+                    <h2 class="bp-card-title">
+                        <span class="bp-accent-bar"></span>
+                        <span>长红霸榜常青树 Top 12</span>
+                    </h2>
+                    <span class="bp-tech-badge tech-dark">COUNT/AVG() OVER</span>
+                </div>
+                <button class="bp-btn-ghost btn-sm" type="button"
+                        data-bs-toggle="collapse" data-bs-target="#sqlEvergreens">SQL</button>
+            </div>
+            <div class="collapse" id="sqlEvergreens">
+                <div class="bp-sql-panel">
+                    <div class="bp-sql-toolbar">
+                        <div class="d-flex align-items-center">
+                            <div class="bp-sql-dots"><span></span><span></span><span></span></div>
+                            <span class="bp-sql-label">v_monthly_rank_momentum · OVER()</span>
+                        </div>
+                        <button type="button" class="bp-copy-btn js-copy-btn" data-copy-target="#sqlCodeEvergreens">复制 SQL</button>
+                    </div>
+                    <pre class="sql-box"><code id="sqlCodeEvergreens">{{ sql_snippets.evergreens }}</code></pre>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover table-sm align-middle mb-0">
+                    <thead>
+                    <tr>
+                        <th>书名</th>
+                        <th class="text-end">上榜期数</th>
+                        <th class="text-end">平均名次</th>
+                        <th class="text-end">最高名次</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    {% for row in rank_evergreens %}
+                        <tr>
+                            <td>
+                                <a href="{% url 'books:book_detail' row.book_id %}" class="text-decoration-none fw-medium" style="color: var(--bp-ink);">
+                                    {{ row.title|truncatechars:22 }}
+                                </a>
+                            </td>
+                            <td class="text-end tabular-nums fw-bold" style="color: var(--bp-brand);">{{ row.snapshots_on_chart }} 期</td>
+                            <td class="text-end tabular-nums" style="color: var(--bp-ink-2);">{{ row.avg_rank }}</td>
+                            <td class="text-end">
+                                <span class="bp-rank-medal {% if row.best_rank == 1 %}rank-1{% elif row.best_rank == 2 %}rank-2{% elif row.best_rank == 3 %}rank-3{% endif %}">
+                                    #{{ row.best_rank }}
+                                </span>
+                            </td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="4" class="text-center p-4" style="color: var(--bp-muted);">暂无常青榜数据。</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</section>
+
+{{ platform_chart|json_script:"platform-chart-data" }}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'vendor/echarts/echarts.min.js' %}"></script>
+<script>
+    (function () {
+        const data = JSON.parse(document.getElementById("platform-chart-data").textContent);
+        const el = document.getElementById("platformCompareChart");
+
+        function barColor(label, t) {
+            if (label.indexOf("当当") >= 0) return t.platforms.dangdang;
+            if (label.indexOf("豆瓣") >= 0) return t.platforms.douban;
+            if (label.indexOf("微信") >= 0) return t.platforms.weread;
+            return t.palette[0];
+        }
+
+        if (el && data.labels && data.labels.length) {
+            window.BookPulse.registerChart(el, function (t) {
+                return {
+                    tooltip: {
+                        trigger: "axis",
+                        axisPointer: {type: "shadow"},
+                        backgroundColor: t.tooltipBg,
+                        borderColor: t.tooltipBorder,
+                        textStyle: {color: t.tooltipText},
+                        formatter: function (params) {
+                            const idx = params[0].dataIndex;
+                            const count = data.counts && data.counts[idx] !== undefined ? data.counts[idx] : "—";
+                            let html = "<strong>" + data.labels[idx] + "</strong>（收录 " + count + " 本）";
+                            params.forEach(function (p) {
+                                const unit = p.seriesName.indexOf("价") >= 0 ? "¥" + Number(p.value).toFixed(2) : p.value + " 分";
+                                html += "<br/>" + p.marker + p.seriesName + "：<strong>" + unit + "</strong>";
+                            });
+                            return html;
+                        }
+                    },
+                    legend: {
+                        bottom: 0,
+                        textStyle: {color: t.muted}
+                    },
+                    grid: {left: 16, right: 20, top: 28, bottom: 38, containLabel: true},
+                    xAxis: {
+                        type: "category",
+                        data: data.labels,
+                        axisLine: {lineStyle: {color: t.axisLine}},
+                        axisLabel: {color: t.text, fontWeight: 600}
+                    },
+                    yAxis: [
+                        {
+                            type: "value",
+                            name: "均价 (¥)",
+                            nameTextStyle: {color: t.muted},
+                            axisLabel: {color: t.muted},
+                            splitLine: {lineStyle: {color: t.splitLine, type: "dashed"}}
+                        },
+                        {
+                            type: "value",
+                            name: "均分",
+                            min: 0,
+                            max: 10,
+                            nameTextStyle: {color: t.muted},
+                            axisLabel: {color: t.muted},
+                            splitLine: {show: false}
+                        }
+                    ],
+                    series: [
+                        {
+                            name: "平均价格 (¥)",
+                            type: "bar",
+                            barMaxWidth: 44,
+                            label: {
+                                show: true,
+                                position: "top",
+                                color: t.text,
+                                fontSize: 11,
+                                formatter: "¥{c}"
+                            },
+                            data: data.avg_prices.map(function (val, idx) {
+                                return {
+                                    value: val,
+                                    itemStyle: {
+                                        color: barColor(data.labels[idx], t),
+                                        borderRadius: [7, 7, 0, 0]
+                                    }
+                                };
+                            })
+                        },
+                        {
+                            name: "平均评分",
+                            type: "line",
+                            yAxisIndex: 1,
+                            smooth: true,
+                            symbolSize: 10,
+                            lineStyle: {width: 3, color: "#F59E0B"},
+                            itemStyle: {color: "#F59E0B", borderColor: t.cardBg, borderWidth: 2},
+                            data: data.avg_ratings
+                        }
+                    ]
+                };
+            });
+        }
+    })();
+</script>
+{% endblock %}

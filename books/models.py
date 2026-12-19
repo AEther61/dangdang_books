@@ -56,8 +56,9 @@ class Book(models.Model):
     )
     source = models.CharField(
         "主来源", max_length=32, default="dangdang",
-        help_text="主要数据来源网站的标识，如 dangdang / douban",
+        help_text="主要数据来源网站的标识，如 dangdang / douban / weread",
     )
+    source_count = models.PositiveSmallIntegerField("来源数量", default=0)
     publisher = models.ForeignKey(
         Publisher,
         verbose_name="出版社",
@@ -107,6 +108,15 @@ class Book(models.Model):
             models.Index(fields=["price"], name="idx_book_price"),
             models.Index(fields=["-rating"], name="idx_book_rating"),
             models.Index(fields=["publish_date"], name="idx_book_publish_date"),
+            models.Index(fields=["source"], name="idx_book_source"),
+            models.Index(
+                fields=["is_active", "-rating", "-review_count"],
+                name="idx_book_active_rating",
+            ),
+            models.Index(
+                fields=["is_active", "source_count", "-rating"],
+                name="idx_book_active_srccnt_rating",
+            ),
         ]
 
     def __str__(self):
@@ -122,8 +132,8 @@ class Book(models.Model):
 
     @property
     def discount(self):
-        """返回折扣，例如 7.5 表示 7.5 折；没有原价时返回 None。"""
-        if not self.original_price or self.original_price <= 0:
+        """返回折扣，例如 7.5 表示 7.5 折；缺少现价或原价时返回 None。"""
+        if self.price is None or not self.original_price or self.original_price <= 0:
             return None
         return (self.price / self.original_price * Decimal("10")).quantize(
             Decimal("0.1")
@@ -216,13 +226,22 @@ class BookCategory(models.Model):
 
 
 class RankingSnapshot(models.Model):
-    """榜单快照：某本书在某天某个分类下的排名；category 为空表示总榜。"""
+    """榜单快照：某本书在某天某个来源/分类下的排名；category 为空表示总榜。"""
+
+    SOURCE_CHOICES = [
+        ("dangdang", "当当"),
+        ("douban", "豆瓣读书"),
+        ("weread", "微信读书"),
+    ]
 
     book = models.ForeignKey(
         Book,
         verbose_name="图书",
         on_delete=models.CASCADE,
         related_name="ranking_snapshots",
+    )
+    source = models.CharField(
+        "榜单来源", max_length=32, choices=SOURCE_CHOICES, default="dangdang"
     )
     category = models.ForeignKey(
         Category,
@@ -243,13 +262,21 @@ class RankingSnapshot(models.Model):
         ordering = ["-snapshot_date", "rank_no"]
         constraints = [
             models.UniqueConstraint(
-                fields=["book", "category", "snapshot_date"],
-                name="uniq_ranking_book_cat_date",
+                fields=["book", "source", "category", "snapshot_date"],
+                name="uniq_ranking_book_src_cat_date",
             )
         ]
         indexes = [
             models.Index(
                 fields=["snapshot_date", "rank_no"], name="idx_ranking_date_rank"
+            ),
+            models.Index(
+                fields=["source", "snapshot_date", "rank_no"],
+                name="idx_ranking_src_date_rank",
+            ),
+            models.Index(
+                fields=["source", "category", "snapshot_date", "rank_no"],
+                name="idx_ranking_src_cat_date",
             ),
             models.Index(
                 fields=["book", "-snapshot_date"], name="idx_ranking_book_date"
@@ -258,7 +285,7 @@ class RankingSnapshot(models.Model):
 
     def __str__(self):
         category = self.category.name if self.category else "总榜"
-        return f"{self.snapshot_date} {category} 第{self.rank_no}名 {self.book}"
+        return f"{self.snapshot_date} [{self.get_source_display()}] {category} 第{self.rank_no}名 {self.book}"
 
 
 class PriceHistory(models.Model):
@@ -331,6 +358,10 @@ class BookSource(models.Model):
         indexes = [
             models.Index(fields=["source"], name="idx_booksource_source"),
             models.Index(fields=["source", "source_id"], name="idx_booksource_srcid"),
+            models.Index(
+                fields=["source", "book", "price", "rating"],
+                name="idx_bs_src_book_pr",
+            ),
         ]
 
     def __str__(self):

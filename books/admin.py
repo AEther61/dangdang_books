@@ -12,6 +12,7 @@ from .models import (
     Publisher,
     RankingSnapshot,
 )
+from .queries import clear_analytics_caches
 
 
 class BookSourceInline(admin.TabularInline):
@@ -35,7 +36,7 @@ class BookCategoryInline(admin.TabularInline):
 class RankingSnapshotInline(admin.TabularInline):
     model = RankingSnapshot
     extra = 0
-    fields = ["category", "rank_no", "snapshot_date"]
+    fields = ["source", "category", "rank_no", "snapshot_date"]
     ordering = ["-snapshot_date", "rank_no"]
 
 
@@ -83,6 +84,14 @@ class BookAdmin(admin.ModelAdmin):
         BookSourceInline,
     ]
 
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        clear_analytics_caches()
+
+    def delete_model(self, request, obj):
+        super().delete_model(request, obj)
+        clear_analytics_caches()
+
 
 @admin.register(BookSource)
 class BookSourceAdmin(admin.ModelAdmin):
@@ -90,6 +99,14 @@ class BookSourceAdmin(admin.ModelAdmin):
     list_filter = ["source"]
     search_fields = ["book__title", "source_id"]
     list_select_related = ["book"]
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        clear_analytics_caches()
+
+    def delete_model(self, request, obj):
+        super().delete_model(request, obj)
+        clear_analytics_caches()
 
 
 @admin.register(Category)
@@ -116,8 +133,8 @@ class BookCategoryAdmin(admin.ModelAdmin):
 
 @admin.register(RankingSnapshot)
 class RankingSnapshotAdmin(admin.ModelAdmin):
-    list_display = ["book", "category", "rank_no", "snapshot_date"]
-    list_filter = ["category", "snapshot_date"]
+    list_display = ["book", "source", "category", "rank_no", "snapshot_date"]
+    list_filter = ["source", "category", "snapshot_date"]
     search_fields = ["book__title"]
     date_hierarchy = "snapshot_date"
     autocomplete_fields = ["book", "category"]

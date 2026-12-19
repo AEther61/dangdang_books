@@ -1,163 +1,289 @@
 {% extends "base.html" %}
+{% load static %}
 
-{% block title %}仪表盘 · 多源图书比价分析{% endblock %}
+{% block title %}仪表盘 · 书脉 BookPulse 多源图书比价分析{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-4">
-    <div>
-        <h1 class="h3 mb-1">数据仪表盘</h1>
-        <p class="text-muted mb-0">多来源图书、出版社、榜单与价格的整体概览（当前：{{ source_label }}）</p>
-    </div>
-    {% if latest_snapshot_date %}
-        <span class="badge text-bg-light border">最新榜单：{{ latest_snapshot_date|date:"Y-m-d" }}</span>
-    {% endif %}
-</div>
-
-{# ---- 来源筛选 ---- #}
-<div class="card mb-4">
-    <div class="card-body d-flex flex-wrap align-items-center gap-2">
-        <span class="text-muted small me-2">数据来源：</span>
-        {% for value, label in source_choices %}
-            <a href="?source={{ value }}"
-               class="btn btn-sm {% if source == value %}btn-primary{% else %}btn-outline-secondary{% endif %}">
-                {{ label }}
+{# ---- Hero Banner ---- #}
+<section class="bp-hero bp-reveal">
+    <div class="d-flex flex-wrap justify-content-between align-items-end gap-3">
+        <div>
+            <div class="bp-eyebrow">
+                <span class="bp-live-dot"></span>
+                三源实时聚合 · MySQL 8.0 分析引擎
+            </div>
+            <h1 class="bp-hero-title">数据仪表盘</h1>
+            <p class="bp-hero-sub d-flex flex-wrap align-items-center gap-2">
+                <span class="d-inline-flex align-items-center gap-1"><span class="bp-dot bp-dot-dangdang"></span>当当（纸书现价）</span>
+                <span class="opacity-50">·</span>
+                <span class="d-inline-flex align-items-center gap-1"><span class="bp-dot bp-dot-douban"></span>豆瓣读书（官方定价/口碑）</span>
+                <span class="opacity-50">·</span>
+                <span class="d-inline-flex align-items-center gap-1"><span class="bp-dot bp-dot-weread"></span>微信读书（电子书价）</span>
+                <span class="bp-tag-chip ms-1">当前视角：{{ source_label }}</span>
+            </p>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            {% if latest_snapshot_date %}
+                <span class="bp-meta-pill tabular-nums">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="4" width="18" height="18" rx="2"/>
+                        <line x1="16" y1="2" x2="16" y2="6"/>
+                        <line x1="8" y1="2" x2="8" y2="6"/>
+                        <line x1="3" y1="10" x2="21" y2="10"/>
+                    </svg>
+                    最新榜单日期：{{ latest_snapshot_date|date:"Y-m-d" }}
+                </span>
+            {% endif %}
+            <a href="{% url 'books:analytics' %}" class="bp-btn-primary">
+                <span>进入深度比价分析</span>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="5" y1="12" x2="19" y2="12"/>
+                    <polyline points="12 5 19 12 12 19"/>
+                </svg>
             </a>
-        {% endfor %}
-        <span class="ms-auto small text-muted">
-            同时有 2 个及以上来源的图书：<strong>{{ multi_source_count }}</strong> 本
-        </span>
+        </div>
+    </div>
+</section>
+
+{# ---- Segmented Source Filter & Multi-Source Highlight Strip ---- #}
+<div class="bp-control-bar mb-4 bp-reveal bp-delay-1">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <span class="small fw-semibold" style="color: var(--bp-muted);">数据来源</span>
+        <div class="bp-segmented">
+            {% for value, label in source_choices %}
+                <a href="?source={{ value }}"
+                   class="bp-seg-btn {% if source == value %}active{% endif %}">
+                    <span class="bp-dot bp-dot-{{ value }}"></span>
+                    <span>{{ label }}</span>
+                </a>
+            {% endfor %}
+        </div>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <a href="{% url 'books:book_list' %}?multi=2" class="bp-stat-chip">
+            <span class="bp-dot" style="background: var(--bp-emerald);"></span>
+            <span>多源比价图书</span>
+            <strong class="tabular-nums" style="color: var(--bp-emerald);">{{ multi_source_count }}</strong>
+            <span>本</span>
+        </a>
+        <a href="{% url 'books:book_list' %}?multi=3" class="bp-stat-chip">
+            <span class="bp-dot" style="background: var(--bp-brand);"></span>
+            <span>三站齐全</span>
+            <strong class="tabular-nums" style="color: var(--bp-brand);">{{ three_source_count }}</strong>
+            <span>本</span>
+        </a>
     </div>
 </div>
 
-<div class="row g-3 mb-4">
+{# ---- 5-Column Bento KPI Cards ---- #}
+<div class="row g-3 mb-4 bp-reveal bp-delay-2">
     <div class="col-6 col-lg">
-        <div class="card stat-card h-100">
-            <div class="card-body">
-                <div class="stat-label">图书总数</div>
-                <div class="stat-value">{{ stats.book_count }}</div>
-            </div>
-        </div>
-    </div>
-    <div class="col-6 col-lg">
-        <div class="card stat-card h-100">
-            <div class="card-body">
-                <div class="stat-label">出版社</div>
-                <div class="stat-value">{{ stats.publisher_count }}</div>
-            </div>
-        </div>
-    </div>
-    <div class="col-6 col-lg">
-        <div class="card stat-card h-100">
-            <div class="card-body">
-                <div class="stat-label">作者</div>
-                <div class="stat-value">{{ stats.author_count }}</div>
-            </div>
-        </div>
-    </div>
-    <div class="col-6 col-lg">
-        <div class="card stat-card h-100">
-            <div class="card-body">
-                <div class="stat-label">平均价格</div>
-                <div class="stat-value">
-                    {% if stats.avg_price %}¥{{ stats.avg_price|floatformat:2 }}{% else %}--{% endif %}
+        <div class="bp-kpi-card kpi-blue">
+            <div class="bp-kpi-top">
+                <div class="bp-kpi-label">图书总数</div>
+                <div class="bp-kpi-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>
+                    </svg>
                 </div>
             </div>
+            <div class="bp-kpi-value" data-countup>{{ stats.book_count }}</div>
+            <div class="bp-kpi-foot tabular-nums">
+                {% if stats.source_record_count %}源记录 {{ stats.source_record_count }} 条{% else %}{{ source_label }}{% endif %}
+            </div>
         </div>
     </div>
     <div class="col-6 col-lg">
-        <div class="card stat-card h-100">
-            <div class="card-body">
-                <div class="stat-label">榜单快照天数</div>
-                <div class="stat-value">{{ stats.snapshot_days }}</div>
+        <div class="bp-kpi-card kpi-emerald">
+            <div class="bp-kpi-top">
+                <div class="bp-kpi-label">合作出版社</div>
+                <div class="bp-kpi-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="4" y="2" width="16" height="20" rx="2"/>
+                        <path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"/>
+                    </svg>
+                </div>
             </div>
+            <div class="bp-kpi-value" data-countup>{{ stats.publisher_count }}</div>
+            <div class="bp-kpi-foot">跨站去重归一</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg">
+        <div class="bp-kpi-card kpi-slate">
+            <div class="bp-kpi-top">
+                <div class="bp-kpi-label">收录作者</div>
+                <div class="bp-kpi-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+                        <circle cx="9" cy="7" r="4"/>
+                        <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+                        <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+                    </svg>
+                </div>
+            </div>
+            <div class="bp-kpi-value" data-countup>{{ stats.author_count }}</div>
+            <div class="bp-kpi-foot">多对多顺序关联</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg">
+        <div class="bp-kpi-card kpi-vermilion">
+            <div class="bp-kpi-top">
+                <div class="bp-kpi-label">平均价格</div>
+                <div class="bp-kpi-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/>
+                        <line x1="7" y1="7" x2="7.01" y2="7"/>
+                    </svg>
+                </div>
+            </div>
+            <div class="bp-kpi-value" {% if stats.avg_price is not None %}data-countup{% endif %}>
+                {% if stats.avg_price is not None %}¥{{ stats.avg_price|floatformat:2 }}{% else %}—{% endif %}
+            </div>
+            <div class="bp-kpi-foot">{{ price_type_label }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg">
+        <div class="bp-kpi-card kpi-amber">
+            <div class="bp-kpi-top">
+                <div class="bp-kpi-label">榜单快照期数</div>
+                <div class="bp-kpi-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+                    </svg>
+                </div>
+            </div>
+            <div class="bp-kpi-value" data-countup>{{ stats.snapshot_days }}</div>
+            <div class="bp-kpi-foot">历史排名追踪周期</div>
         </div>
     </div>
 </div>
 
-<div class="row g-4 mb-4">
+{# ---- Charts Row 1 ---- #}
+<div class="row g-4 mb-4 bp-reveal bp-delay-3">
     <div class="col-lg-7">
-        <div class="card h-100">
-            <div class="card-header bg-white fw-semibold">各出版社图书数量（前 8）</div>
-            <div class="card-body">
+        <div class="bp-card h-100">
+            <div class="bp-card-header">
+                <h2 class="bp-card-title">
+                    <span class="bp-accent-bar"></span>
+                    <span>各出版社图书数量（前 8）</span>
+                </h2>
+                {% if source == "weread" %}
+                    <span class="bp-card-subtitle">基于跨站合并补全的出版社统计</span>
+                {% else %}
+                    <span class="bp-card-subtitle">按当前来源聚合 Top 8</span>
+                {% endif %}
+            </div>
+            <div class="bp-card-body">
                 {% if publisher_chart.labels %}
                     <div id="publisherChart" class="chart"></div>
                 {% else %}
-                    <p class="text-muted mb-0">暂无出版社数据。</p>
+                    <p class="mb-0" style="color: var(--bp-muted);">暂无出版社数据。</p>
                 {% endif %}
             </div>
         </div>
     </div>
     <div class="col-lg-5">
-        <div class="card h-100">
-            <div class="card-header bg-white fw-semibold">图书价格区间分布</div>
-            <div class="card-body">
+        <div class="bp-card h-100">
+            <div class="bp-card-header">
+                <h2 class="bp-card-title">
+                    <span class="bp-accent-bar bp-accent-vermilion"></span>
+                    <span>图书价格区间分布</span>
+                </h2>
+                <span class="bp-card-subtitle">{{ price_type_label }}</span>
+            </div>
+            <div class="bp-card-body">
                 {% if price_chart.labels %}
                     <div id="priceChart" class="chart"></div>
                 {% else %}
-                    <p class="text-muted mb-0">暂无价格数据。</p>
+                    <p class="mb-0" style="color: var(--bp-muted);">暂无价格数据。</p>
                 {% endif %}
             </div>
         </div>
     </div>
 </div>
 
-<div class="row g-4 mb-4">
+{# ---- Charts Row 2 & Top 10 Leaderboard ---- #}
+<div class="row g-4 mb-2 bp-reveal bp-delay-4">
     <div class="col-lg-5">
-        <div class="card h-100">
-            <div class="card-header bg-white fw-semibold">
-                来源网站分布{% if source != "all" %} · {{ source_label }}{% endif %}
+        <div class="bp-card h-100">
+            <div class="bp-card-header">
+                <h2 class="bp-card-title">
+                    <span class="bp-accent-bar bp-accent-emerald"></span>
+                    <span>各平台收录图书分布</span>
+                </h2>
+                <span class="bp-card-subtitle font-mono">book_source</span>
             </div>
-            <div class="card-body">
-                {% if source != "all" %}
-                    <div class="text-center py-5">
-                        <div class="display-6 fw-bold text-primary">100%</div>
-                        <div class="text-muted mt-2">{{ source_label }}（已筛选）</div>
-                    </div>
-                {% elif source_dist.labels %}
+            <div class="bp-card-body">
+                {% if source_dist.labels %}
                     <div id="sourceChart" class="chart"></div>
                 {% else %}
-                    <p class="text-muted mb-0">暂无来源数据。</p>
+                    <p class="mb-0" style="color: var(--bp-muted);">暂无来源数据。</p>
                 {% endif %}
             </div>
         </div>
     </div>
     <div class="col-lg-7">
-        <div class="card h-100">
-            <div class="card-header bg-white fw-semibold">最新总榜 Top 10</div>
-            <div class="card-body p-0">
+        <div class="bp-card h-100">
+            <div class="bp-card-header">
+                <h2 class="bp-card-title">
+                    <span class="bp-accent-bar bp-accent-amber"></span>
+                    <span>{{ ranking_title }}</span>
+                </h2>
+                <span class="bp-card-subtitle">按平台隔离，避免跨站排名混排</span>
+            </div>
+            <div class="p-0">
                 {% if top_books %}
                     <div class="table-responsive">
                         <table class="table table-hover align-middle mb-0">
-                            <thead class="table-light">
+                            <thead>
                             <tr>
-                                <th class="text-center" style="width: 70px;">排名</th>
+                                <th class="text-center" style="width: 72px;">排名</th>
                                 <th>书名</th>
-                                <th class="text-end">价格</th>
-                                <th class="text-end">评分</th>
+                                <th class="text-end text-nowrap" style="width: 108px;">价格</th>
+                                <th class="text-end text-nowrap" style="width: 96px;">评分</th>
                             </tr>
                             </thead>
                             <tbody>
                             {% for item in top_books %}
                                 <tr>
                                     <td class="text-center">
-                                        <span class="rank-badge {% if item.rank_no <= 3 %}rank-top{% endif %}">
+                                        <span class="bp-rank-medal {% if item.rank_no == 1 %}rank-1{% elif item.rank_no == 2 %}rank-2{% elif item.rank_no == 3 %}rank-3{% endif %}">
                                             {{ item.rank_no }}
                                         </span>
                                     </td>
                                     <td>
-                                        <a href="{% url 'books:book_detail' item.id %}" class="text-decoration-none">
-                                            {{ item.title }}
-                                        </a>
+                                        <div class="d-flex flex-wrap align-items-center gap-2">
+                                            <a href="{% url 'books:book_detail' item.id %}"
+                                               class="text-decoration-none fw-semibold"
+                                               style="color: var(--bp-ink);">
+                                                {{ item.title }}
+                                            </a>
+                                            {% if item.source_count >= 2 %}
+                                                <span class="bp-multi-badge">{{ item.source_count }}站比价</span>
+                                            {% endif %}
+                                        </div>
                                     </td>
-                                    <td class="text-end">¥{{ item.price|floatformat:2 }}</td>
-                                    <td class="text-end">{{ item.rating|default:"—" }}</td>
+                                    <td class="text-end text-nowrap tabular-nums fw-semibold">
+                                        {% if item.price is not None %}
+                                            <span style="color: var(--bp-vermilion);">¥{{ item.price|floatformat:2 }}</span>
+                                        {% else %}
+                                            <span style="color: var(--bp-muted);">—</span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="text-end text-nowrap">
+                                        {% if item.rating is not None %}
+                                            <span class="bp-rating-pill">★ {{ item.rating }}</span>
+                                        {% else %}
+                                            <span style="color: var(--bp-muted);">—</span>
+                                        {% endif %}
+                                    </td>
                                 </tr>
                             {% endfor %}
                             </tbody>
                         </table>
                     </div>
                 {% else %}
-                    <div class="p-4 text-muted">
+                    <div class="p-4" style="color: var(--bp-muted);">
                         暂无榜单数据。先运行 <code>python manage.py init_demo</code> 导入数据。
                     </div>
                 {% endif %}
@@ -172,81 +298,221 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+<script src="{% static 'vendor/echarts/echarts.min.js' %}"></script>
 <script>
     (function () {
         const publisherData = JSON.parse(document.getElementById("publisher-chart-data").textContent);
         const priceData = JSON.parse(document.getElementById("price-chart-data").textContent);
         const sourceData = JSON.parse(document.getElementById("source-chart-data").textContent);
-        const charts = [];
+
+        function platformColor(label, theme) {
+            if (label.indexOf("当当") >= 0) return theme.platforms.dangdang;
+            if (label.indexOf("豆瓣") >= 0) return theme.platforms.douban;
+            if (label.indexOf("微信") >= 0) return theme.platforms.weread;
+            return theme.palette[0];
+        }
+
+        function sumValues(arr) {
+            return arr.reduce(function (acc, n) { return acc + (Number(n) || 0); }, 0);
+        }
 
         const publisherEl = document.getElementById("publisherChart");
         if (publisherEl && publisherData.labels.length) {
-            const chart = echarts.init(publisherEl);
-            chart.setOption({
-                color: ["#2f6fdd"],
-                tooltip: {trigger: "axis"},
-                grid: {left: 10, right: 20, top: 20, bottom: 10, containLabel: true},
-                xAxis: {type: "value", minInterval: 1},
-                yAxis: {
-                    type: "category",
-                    data: publisherData.labels.slice().reverse(),
-                    axisLabel: {width: 110, overflow: "truncate"}
-                },
-                series: [{
-                    type: "bar",
-                    data: publisherData.values.slice().reverse(),
-                    barMaxWidth: 26,
-                    itemStyle: {borderRadius: [0, 4, 4, 0]}
-                }]
+            window.BookPulse.registerChart(publisherEl, function (t) {
+                return {
+                    tooltip: {
+                        trigger: "axis",
+                        axisPointer: {type: "shadow"},
+                        backgroundColor: t.tooltipBg,
+                        borderColor: t.tooltipBorder,
+                        textStyle: {color: t.tooltipText},
+                        formatter: function (params) {
+                            const p = params[0];
+                            return "<strong>" + p.name + "</strong><br/>收录图书：<strong>" + p.value + "</strong> 本";
+                        }
+                    },
+                    grid: {left: 8, right: 42, top: 14, bottom: 10, containLabel: true},
+                    xAxis: {
+                        type: "value",
+                        minInterval: 1,
+                        axisLabel: {color: t.muted},
+                        splitLine: {lineStyle: {color: t.splitLine, type: "dashed"}}
+                    },
+                    yAxis: {
+                        type: "category",
+                        data: publisherData.labels.slice().reverse(),
+                        axisLine: {lineStyle: {color: t.axisLine}},
+                        axisTick: {show: false},
+                        axisLabel: {color: t.text, width: 120, overflow: "truncate", fontSize: 12}
+                    },
+                    series: [{
+                        type: "bar",
+                        data: publisherData.values.slice().reverse(),
+                        barMaxWidth: 22,
+                        label: {
+                            show: true,
+                            position: "right",
+                            color: t.muted,
+                            fontSize: 11,
+                            formatter: "{c} 本"
+                        },
+                        itemStyle: {
+                            borderRadius: [0, 6, 6, 0],
+                            color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
+                                {offset: 0, color: t.isDark ? "#2563EB" : "#1E40AF"},
+                                {offset: 1, color: t.isDark ? "#60A5FA" : "#3B82F6"}
+                            ])
+                        }
+                    }]
+                };
             });
-            charts.push(chart);
         }
 
         const priceEl = document.getElementById("priceChart");
         if (priceEl && priceData.labels.length) {
-            const chart = echarts.init(priceEl);
-            chart.setOption({
-                color: ["#2f6fdd", "#5aa9e6", "#7bc8a4", "#f6c85f", "#ef8354"],
-                tooltip: {trigger: "item", formatter: "{b}<br/>{c} 本（{d}%）"},
-                legend: {bottom: 0, left: "center"},
-                series: [{
-                    type: "pie",
-                    radius: ["38%", "62%"],
-                    center: ["50%", "44%"],
-                    avoidLabelOverlap: true,
-                    label: {formatter: "{b}\n{c} 本"},
-                    data: priceData.labels.map(function (name, index) {
-                        return {name: name, value: priceData.values[index]};
-                    })
-                }]
+            const totalPriced = sumValues(priceData.values);
+            window.BookPulse.registerChart(priceEl, function (t) {
+                return {
+                    color: t.palette,
+                    tooltip: {
+                        trigger: "item",
+                        backgroundColor: t.tooltipBg,
+                        borderColor: t.tooltipBorder,
+                        textStyle: {color: t.tooltipText},
+                        formatter: "<strong>{b}</strong><br/>{c} 本（占比 {d}%）"
+                    },
+                    legend: {
+                        bottom: 0,
+                        left: "center",
+                        icon: "circle",
+                        itemWidth: 9,
+                        itemHeight: 9,
+                        textStyle: {color: t.muted, fontSize: 11.5}
+                    },
+                    graphic: [{
+                        type: "group",
+                        left: "center",
+                        top: "37%",
+                        children: [
+                            {
+                                type: "text",
+                                style: {
+                                    text: String(totalPriced),
+                                    textAlign: "center",
+                                    fill: t.text,
+                                    fontSize: 22,
+                                    fontWeight: 700
+                                }
+                            },
+                            {
+                                type: "text",
+                                top: 26,
+                                style: {
+                                    text: "有效报价(本)",
+                                    textAlign: "center",
+                                    fill: t.muted,
+                                    fontSize: 11
+                                }
+                            }
+                        ]
+                    }],
+                    series: [{
+                        type: "pie",
+                        radius: ["48%", "74%"],
+                        center: ["50%", "44%"],
+                        avoidLabelOverlap: true,
+                        itemStyle: {
+                            borderRadius: 6,
+                            borderColor: t.cardBg,
+                            borderWidth: 2
+                        },
+                        label: {
+                            show: true,
+                            color: t.text,
+                            fontSize: 11,
+                            formatter: "{b}\n{d}%"
+                        },
+                        data: priceData.labels.map(function (name, index) {
+                            return {name: name, value: priceData.values[index]};
+                        })
+                    }]
+                };
             });
-            charts.push(chart);
         }
 
         const sourceEl = document.getElementById("sourceChart");
         if (sourceEl && sourceData.labels.length) {
-            const chart = echarts.init(sourceEl);
-            chart.setOption({
-                color: ["#2f6fdd", "#f6c85f", "#7bc8a4"],
-                tooltip: {trigger: "item", formatter: "{b}<br/>{c} 本（{d}%）"},
-                legend: {bottom: 0, left: "center"},
-                series: [{
-                    type: "pie",
-                    radius: ["40%", "66%"],
-                    center: ["50%", "44%"],
-                    label: {formatter: "{b}\n{c} 本"},
-                    data: sourceData.labels.map(function (name, index) {
-                        return {name: name, value: sourceData.values[index]};
-                    })
-                }]
+            const totalRecords = sumValues(sourceData.values);
+            window.BookPulse.registerChart(sourceEl, function (t) {
+                return {
+                    tooltip: {
+                        trigger: "item",
+                        backgroundColor: t.tooltipBg,
+                        borderColor: t.tooltipBorder,
+                        textStyle: {color: t.tooltipText},
+                        formatter: "<strong>{b}</strong><br/>收录 {c} 本（占比 {d}%）"
+                    },
+                    legend: {
+                        bottom: 0,
+                        left: "center",
+                        icon: "circle",
+                        itemWidth: 9,
+                        itemHeight: 9,
+                        textStyle: {color: t.muted, fontSize: 11.5}
+                    },
+                    graphic: [{
+                        type: "group",
+                        left: "center",
+                        top: "37%",
+                        children: [
+                            {
+                                type: "text",
+                                style: {
+                                    text: String(totalRecords),
+                                    textAlign: "center",
+                                    fill: t.text,
+                                    fontSize: 22,
+                                    fontWeight: 700
+                                }
+                            },
+                            {
+                                type: "text",
+                                top: 26,
+                                style: {
+                                    text: "来源总记录",
+                                    textAlign: "center",
+                                    fill: t.muted,
+                                    fontSize: 11
+                                }
+                            }
+                        ]
+                    }],
+                    series: [{
+                        type: "pie",
+                        radius: ["48%", "74%"],
+                        center: ["50%", "44%"],
+                        itemStyle: {
+                            borderRadius: 6,
+                            borderColor: t.cardBg,
+                            borderWidth: 2
+                        },
+                        label: {
+                            show: true,
+                            color: t.text,
+                            fontSize: 11.5,
+                            formatter: "{b}\n{c} 本"
+                        },
+                        data: sourceData.labels.map(function (name, index) {
+                            return {
+                                name: name,
+                                value: sourceData.values[index],
+                                itemStyle: {color: platformColor(name, t)}
+                            };
+                        })
+                    }]
+                };
             });
-            charts.push(chart);
         }
-
-        window.addEventListener("resize", function () {
-            charts.forEach(function (chart) { chart.resize(); });
-        });
     })();
 </script>
 {% endblock %}

@@ -1,64 +1,241 @@
 {% extends "base.html" %}
 
-{% block title %}图书列表 · 多源图书比价分析{% endblock %}
+{% block title %}图书列表 · 书脉 BookPulse 多源图书比价分析{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
+{# ---- Header ---- #}
+<div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-3 bp-reveal">
     <div>
-        <h1 class="h3 mb-1">图书列表</h1>
-        <p class="text-muted mb-0">共 {{ page_obj.paginator.count }} 本图书</p>
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+            <h1 class="bp-hero-title mb-0">图书列表</h1>
+            <span class="bp-meta-pill tabular-nums">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--bp-emerald);">
+                    <circle cx="12" cy="12" r="10"/>
+                    <polyline points="12 6 12 12 16 14"/>
+                </svg>
+                查询耗时 <strong class="font-mono">{{ elapsed_ms }} ms</strong>
+                {% if keyword %}
+                    <span class="opacity-50">·</span>
+                    {% if search_mode == "fulltext" %}
+                        <span style="color: var(--bp-brand); font-weight: 600;">ngram 全文索引</span>
+                    {% else %}
+                        <span>LIKE 模糊检索</span>
+                    {% endif %}
+                {% endif %}
+            </span>
+        </div>
+        <p class="mb-0" style="color: var(--bp-ink-2); font-size: 0.9rem;">
+            共筛选出 <strong class="tabular-nums" style="color: var(--bp-ink);">{{ page_obj.paginator.count }}</strong> 本图书，点击封面或书名即可进入三源比价详情
+        </p>
     </div>
-    <a class="btn btn-outline-secondary btn-sm" href="{% url 'books:book_list' %}">重置筛选</a>
-</div>
 
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-    <span class="text-muted small me-2">数据来源：</span>
-    {% for value, label in source_choices %}
-        <a href="?{% if query_string %}{{ query_string }}&{% endif %}source={{ value }}"
-           class="btn btn-sm {% if source == value %}btn-primary{% else %}btn-outline-secondary{% endif %}">
-            {{ label }}
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <div class="bp-view-toggle" role="group" aria-label="切换展示视图">
+            <button type="button" class="bp-view-btn active" data-book-view-btn="grid" aria-pressed="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="3" width="7" height="7" rx="1"/>
+                    <rect x="14" y="3" width="7" height="7" rx="1"/>
+                    <rect x="14" y="14" width="7" height="7" rx="1"/>
+                    <rect x="3" y="14" width="7" height="7" rx="1"/>
+                </svg>
+                <span>卡片</span>
+            </button>
+            <button type="button" class="bp-view-btn" data-book-view-btn="table" aria-pressed="false">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="8" y1="6" x2="21" y2="6"/>
+                    <line x1="8" y1="12" x2="21" y2="12"/>
+                    <line x1="8" y1="18" x2="21" y2="18"/>
+                    <line x1="3" y1="6" x2="3.01" y2="6"/>
+                    <line x1="3" y1="12" x2="3.01" y2="12"/>
+                    <line x1="3" y1="18" x2="3.01" y2="18"/>
+                </svg>
+                <span>表格</span>
+            </button>
+        </div>
+        <a class="bp-btn-ghost" href="{% url 'books:book_list' %}">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+                <path d="M3 3v5h5"/>
+            </svg>
+            <span>重置筛选</span>
         </a>
-    {% endfor %}
+    </div>
 </div>
 
-<form method="get" class="card card-body shadow-sm mb-4">
-    <div class="row g-2 align-items-end">
-        <div class="col-12 col-lg-4">
-            <label class="form-label small text-muted" for="q">搜索</label>
-            <input class="form-control" id="q" name="q" value="{{ keyword }}"
-                   placeholder="书名、作者、ISBN、出版社">
-        </div>
-        <div class="col-6 col-lg-3">
-            <label class="form-label small text-muted" for="category">分类</label>
-            <select class="form-select" id="category" name="category">
-                <option value="">全部分类</option>
-                {% for category in categories %}
-                    <option value="{{ category.id }}"
-                            {% if selected_category_id == category.id %}selected{% endif %}>
-                        {{ category.name }}
-                    </option>
+{# ---- Unified Search & Filter Studio ---- #}
+<div class="bp-search-card bp-reveal bp-delay-1">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-3 mb-3"
+         style="border-bottom: 1px solid var(--bp-border);">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="small fw-semibold" style="color: var(--bp-muted);">数据来源</span>
+            <div class="bp-segmented">
+                {% for value, label in source_choices %}
+                    <a href="?{% if source_query_string %}{{ source_query_string }}&{% endif %}source={{ value }}"
+                       class="bp-seg-btn {% if source == value %}active{% endif %}">
+                        <span class="bp-dot bp-dot-{{ value }}"></span>
+                        <span>{{ label }}</span>
+                    </a>
                 {% endfor %}
-            </select>
+            </div>
         </div>
-        <div class="col-6 col-lg-3">
-            <label class="form-label small text-muted" for="sort">排序</label>
-            <select class="form-select" id="sort" name="sort">
-                <option value="rating" {% if sort == "rating" %}selected{% endif %}>评分从高到低</option>
-                <option value="price_asc" {% if sort == "price_asc" %}selected{% endif %}>价格从低到高</option>
-                <option value="price_desc" {% if sort == "price_desc" %}selected{% endif %}>价格从高到低</option>
-                <option value="newest" {% if sort == "newest" %}selected{% endif %}>出版日期最新</option>
-                <option value="title" {% if sort == "title" %}selected{% endif %}>书名排序</option>
-            </select>
-        </div>
-        <div class="col-12 col-lg-2 d-grid">
-            <button class="btn btn-primary" type="submit">查询</button>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="small fw-semibold" style="color: var(--bp-muted);">比价范围</span>
+            <div class="bp-segmented">
+                {% for value, label in multi_choices %}
+                    <a href="?{% if multi_query_string %}{{ multi_query_string }}&{% endif %}multi={{ value }}"
+                       class="bp-seg-btn {% if multi == value %}active-emerald{% endif %}">
+                        {{ label }}
+                    </a>
+                {% endfor %}
+            </div>
         </div>
     </div>
-    <input type="hidden" name="source" value="{{ source }}">
-</form>
+
+    <form method="get">
+        <div class="row g-2 align-items-end">
+            <div class="col-12 col-lg-5">
+                <label class="form-label small fw-semibold mb-1" for="q" style="color: var(--bp-muted);">关键词检索</label>
+                <div class="bp-input-icon-wrap">
+                    <span class="bp-input-icon" aria-hidden="true">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="11" cy="11" r="8"/>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                        </svg>
+                    </span>
+                    <input class="form-control" id="q" name="q" value="{{ keyword }}"
+                           placeholder="书名、作者、ISBN、出版社">
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <label class="form-label small fw-semibold mb-1" for="category" style="color: var(--bp-muted);">图书分类</label>
+                <select class="form-select" id="category" name="category">
+                    <option value="">全部分类</option>
+                    {% for category in categories %}
+                        <option value="{{ category.id }}"
+                                {% if selected_category_id == category.id %}selected{% endif %}>
+                            {{ category.name }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-lg-2">
+                <label class="form-label small fw-semibold mb-1" for="sort" style="color: var(--bp-muted);">排序（空值置底）</label>
+                <select class="form-select" id="sort" name="sort">
+                    <option value="rating" {% if sort == "rating" %}selected{% endif %}>评分从高到低</option>
+                    <option value="price_asc" {% if sort == "price_asc" %}selected{% endif %}>价格从低到高</option>
+                    <option value="price_desc" {% if sort == "price_desc" %}selected{% endif %}>价格从高到低</option>
+                    <option value="newest" {% if sort == "newest" %}selected{% endif %}>出版日期最新</option>
+                    <option value="title" {% if sort == "title" %}selected{% endif %}>书名排序</option>
+                </select>
+            </div>
+            <div class="col-12 col-lg-2 d-grid">
+                <button class="bp-btn-primary" style="height: 41px;" type="submit">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="11" cy="11" r="8"/>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                    </svg>
+                    <span>查询</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="bp-ft-strip">
+            <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" role="switch" id="ft" name="ft" value="1"
+                       {% if use_fulltext %}checked{% endif %}>
+                <label class="form-check-label small" for="ft" style="color: var(--bp-ink-2);">
+                    启用 MySQL <code>FULLTEXT (ngram)</code> 书名全文索引检索（关键词 ≥ 2 字符时生效，避免全表扫描）
+                </label>
+            </div>
+            <span class="bp-tech-badge">Indexed · InnoDB</span>
+        </div>
+
+        <input type="hidden" name="source" value="{{ source }}">
+        <input type="hidden" name="multi" value="{{ multi }}">
+    </form>
+</div>
 
 {% if page_obj.object_list %}
-    <div class="card shadow-sm">
+    {# ---- View 1: Editorial Book Gallery Grid ---- #}
+    <div id="bookGridView" class="bp-book-grid bp-reveal bp-delay-2">
+        {% for book in page_obj %}
+            <article class="bp-book-card">
+                <a href="{% url 'books:book_detail' book.id %}" class="bp-book-cover-stage" aria-label="{{ book.title }}">
+                    <div class="bp-cover-badge-tl">
+                        {% with n=book.sources.all|length %}
+                            {% if n >= 2 %}
+                                <span class="bp-multi-badge">{{ n }}站比价</span>
+                            {% elif n == 1 %}
+                                {% for s in book.sources.all %}
+                                    <span class="bp-src-badge src-{{ s.source }}">
+                                        <span class="bp-dot bp-dot-{{ s.source }}"></span>{{ s.get_source_display }}
+                                    </span>
+                                {% endfor %}
+                            {% else %}
+                                <span class="bp-src-badge src-{{ book.source }}">{{ book.source }}</span>
+                            {% endif %}
+                        {% endwith %}
+                    </div>
+
+                    {% if book.rating is not None %}
+                        <div class="bp-cover-badge-tr">
+                            <span class="bp-rating-pill">★ {{ book.rating }}</span>
+                        </div>
+                    {% endif %}
+
+                    {% if book.discount %}
+                        <div class="bp-cover-badge-bl">
+                            <span class="bp-discount-pill">{{ book.discount }}折</span>
+                        </div>
+                    {% endif %}
+
+                    <div class="bp-book-cover-frame">
+                        {% if book.cover_url %}
+                            <img src="{{ book.cover_url }}" alt="{{ book.title }}"
+                                 referrerpolicy="no-referrer" loading="lazy"
+                                 onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
+                            <div class="bp-spine-cover" data-spine-seed="{{ book.title }}" style="display:none;">{{ book.title|first }}</div>
+                        {% else %}
+                            <div class="bp-spine-cover" data-spine-seed="{{ book.title }}">{{ book.title|first }}</div>
+                        {% endif %}
+                    </div>
+                </a>
+
+                <div class="bp-book-card-body">
+                    <a href="{% url 'books:book_detail' book.id %}" class="bp-book-card-title" title="{{ book.title }}">
+                        {{ book.title }}
+                    </a>
+                    <div class="bp-book-card-meta">
+                        {% for author in book.authors.all %}{{ author.name }}{% if not forloop.last %}、{% endif %}{% empty %}作者未知{% endfor %}
+                        {% if book.publisher %} · {{ book.publisher.name }}{% endif %}
+                    </div>
+                    <div class="bp-book-card-tags">
+                        {% for category in book.categories.all|slice:":2" %}
+                            <span class="bp-tag-chip">{{ category.name }}</span>
+                        {% endfor %}
+                    </div>
+                    <div class="bp-book-card-footer">
+                        <div class="text-truncate">
+                            {% if book.price is not None %}
+                                <span class="bp-card-price">¥{{ book.price|floatformat:2 }}</span>
+                            {% else %}
+                                <span class="bp-card-price-null">暂无报价</span>
+                            {% endif %}
+                            {% if book.original_price is not None %}
+                                <span class="bp-card-orig-price">¥{{ book.original_price|floatformat:2 }}</span>
+                            {% endif %}
+                        </div>
+                        <span class="small tabular-nums text-nowrap" style="color: var(--bp-muted);">
+                            {{ book.review_count }} 评
+                        </span>
+                    </div>
+                </div>
+            </article>
+        {% endfor %}
+    </div>
+
+    {# ---- View 2: Refined Fixed-Layout Table View ---- #}
+    <div id="bookTableView" class="bp-card overflow-hidden d-none">
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0 book-table">
                 <colgroup>
@@ -71,7 +248,7 @@
                     <col class="col-date">
                     <col class="col-category">
                 </colgroup>
-                <thead class="table-light">
+                <thead>
                 <tr>
                     <th>图书</th>
                     <th class="d-none d-lg-table-cell text-nowrap">出版社</th>
@@ -88,55 +265,67 @@
                     <tr>
                         <td class="book-cell">
                             <div class="d-flex align-items-center gap-2 book-cell-inner">
-                                <span class="book-avatar">{{ book.title|first }}</span>
+                                {% if book.cover_url %}
+                                    <img src="{{ book.cover_url }}" alt="" class="book-avatar-img"
+                                         referrerpolicy="no-referrer" loading="lazy"
+                                         onerror="this.style.display='none';this.nextElementSibling.style.display='inline-flex';">
+                                    <span class="book-avatar bp-spine-cover" data-spine-seed="{{ book.title }}" style="display:none;">{{ book.title|first }}</span>
+                                {% else %}
+                                    <span class="book-avatar bp-spine-cover" data-spine-seed="{{ book.title }}">{{ book.title|first }}</span>
+                                {% endif %}
                                 <div class="min-w-0 flex-grow-1">
                                     <a class="text-decoration-none fw-semibold d-block text-truncate"
+                                       style="color: var(--bp-ink);"
                                        title="{{ book.title }}"
                                        href="{% url 'books:book_detail' book.id %}">{{ book.title }}</a>
-                                    <div class="small text-muted text-truncate">
-                                        {% for author in book.authors.all %}
-                                            {{ author.name }}{% if not forloop.last %}、{% endif %}
-                                        {% empty %}
-                                            作者未知
-                                        {% endfor %}
+                                    <div class="small text-truncate" style="color: var(--bp-muted);">
+                                        {% for author in book.authors.all %}{{ author.name }}{% if not forloop.last %}、{% endif %}{% empty %}作者未知{% endfor %}
                                     </div>
                                 </div>
                             </div>
                         </td>
-                        <td class="d-none d-lg-table-cell text-truncate" title="{{ book.publisher.name|default:"—" }}">
+                        <td class="d-none d-lg-table-cell text-truncate" style="color: var(--bp-ink-2);" title="{{ book.publisher.name|default:'—' }}">
                             {{ book.publisher.name|default:"—" }}
                         </td>
-                        <td class="text-end text-nowrap">
-                            <span class="fw-semibold">¥{{ book.price|floatformat:2 }}</span>
-                            {% if book.original_price %}
-                                <div class="small text-muted text-decoration-line-through">
+                        <td class="text-end text-nowrap tabular-nums">
+                            {% if book.price is not None %}
+                                <span class="fw-bold" style="color: var(--bp-vermilion);">¥{{ book.price|floatformat:2 }}</span>
+                            {% else %}
+                                <span style="color: var(--bp-muted);">—</span>
+                            {% endif %}
+                            {% if book.original_price is not None %}
+                                <div class="small text-decoration-line-through" style="color: var(--bp-muted);">
                                     ¥{{ book.original_price|floatformat:2 }}
                                 </div>
                             {% endif %}
                         </td>
                         <td class="text-end">
-                            {% if book.rating %}
-                                <span class="badge text-bg-warning">{{ book.rating }}</span>
+                            {% if book.rating is not None %}
+                                <span class="bp-rating-pill">★ {{ book.rating }}</span>
                             {% else %}
-                                <span class="text-muted">—</span>
+                                <span style="color: var(--bp-muted);">—</span>
                             {% endif %}
                         </td>
-                        <td class="text-end d-none d-md-table-cell">{{ book.review_count }}</td>
-                        <td class="d-none d-xl-table-cell text-truncate" title="{{ book.source }}">
+                        <td class="text-end d-none d-md-table-cell tabular-nums" style="color: var(--bp-ink-2);">{{ book.review_count }}</td>
+                        <td class="d-none d-xl-table-cell text-truncate">
                             {% with n=book.sources.all|length %}
                                 {% if n >= 2 %}
-                                    <span class="badge text-bg-success" title="有 {{ n }} 个来源，可比较价格">比价</span>
+                                    <span class="bp-multi-badge" title="包含 {{ n }} 个来源，点进详情可比价">{{ n }}站比价</span>
+                                {% elif n == 1 %}
+                                    {% for s in book.sources.all %}
+                                        <span class="bp-src-badge src-{{ s.source }}">{{ s.get_source_display }}</span>
+                                    {% endfor %}
                                 {% else %}
-                                    <span class="badge text-bg-light border">{{ book.source }}</span>
+                                    <span class="bp-src-badge src-{{ book.source }}">{{ book.source }}</span>
                                 {% endif %}
                             {% endwith %}
                         </td>
-                        <td class="d-none d-xl-table-cell text-nowrap">{{ book.publish_date|date:"Y-m-d"|default:"—" }}</td>
+                        <td class="d-none d-xl-table-cell text-nowrap tabular-nums" style="color: var(--bp-muted);">{{ book.publish_date|date:"Y-m-d"|default:"—" }}</td>
                         <td class="d-none d-xl-table-cell text-truncate">
-                            {% for category in book.categories.all %}
-                                <span class="badge text-bg-light border">{{ category.name }}</span>
+                            {% for category in book.categories.all|slice:":2" %}
+                                <span class="bp-tag-chip">{{ category.name }}</span>
                             {% empty %}
-                                <span class="text-muted">—</span>
+                                <span style="color: var(--bp-muted);">—</span>
                             {% endfor %}
                         </td>
                     </tr>
@@ -147,39 +336,47 @@
     </div>
 
     {% if page_obj.has_other_pages %}
-        <nav class="mt-4" aria-label="图书分页">
-            <ul class="pagination justify-content-center">
+        <nav class="mt-4 pt-1" aria-label="图书分页">
+            <ul class="pagination justify-content-center bp-pagination mb-0">
                 {% if page_obj.has_previous %}
                     <li class="page-item">
                         <a class="page-link"
-                           href="?page={{ page_obj.previous_page_number }}{% if query_string %}&{{ query_string }}{% endif %}">上一页</a>
+                           href="?page={{ page_obj.previous_page_number }}{% if query_string %}&{{ query_string }}{% endif %}">← 上一页</a>
                     </li>
                 {% else %}
-                    <li class="page-item disabled"><span class="page-link">上一页</span></li>
+                    <li class="page-item disabled"><span class="page-link">← 上一页</span></li>
                 {% endif %}
                 <li class="page-item disabled">
-                    <span class="page-link">第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 页</span>
+                    <span class="page-link tabular-nums">第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 页</span>
                 </li>
                 {% if page_obj.has_next %}
                     <li class="page-item">
                         <a class="page-link"
-                           href="?page={{ page_obj.next_page_number }}{% if query_string %}&{{ query_string }}{% endif %}">下一页</a>
+                           href="?page={{ page_obj.next_page_number }}{% if query_string %}&{{ query_string }}{% endif %}">下一页 →</a>
                     </li>
                 {% else %}
-                    <li class="page-item disabled"><span class="page-link">下一页</span></li>
+                    <li class="page-item disabled"><span class="page-link">下一页 →</span></li>
                 {% endif %}
             </ul>
         </nav>
     {% endif %}
 {% else %}
-    <div class="alert alert-light border">
-        {% if keyword or selected_category_id %}
-            没有找到符合条件的图书，试试更换关键词或分类。
-        {% else %}
-            暂无图书数据。请先运行
-            <code>python manage.py seed_data</code>
-            生成样例数据，或导入爬虫数据。
-        {% endif %}
+    <div class="bp-empty-state">
+        <div class="bp-empty-icon">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"/>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+        </div>
+        <h2 class="h5 fw-bold mb-2">没有找到符合条件的图书</h2>
+        <p class="mb-3" style="color: var(--bp-muted);">
+            {% if keyword or selected_category_id or source != "all" or multi != "all" %}
+                试试更换关键词、关闭全文索引开关，或重置当前筛选条件。
+            {% else %}
+                暂无图书数据。请先运行 <code>python manage.py init_demo</code> 导入数据。
+            {% endif %}
+        </p>
+        <a class="bp-btn-primary" href="{% url 'books:book_list' %}">查看全部图书</a>
     </div>
 {% endif %}
 {% endblock %}

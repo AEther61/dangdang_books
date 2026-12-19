@@ -1,20 +1,9 @@
 """
-一条命令初始化演示环境：建表 + 导入三源数据 + 跨站合并 + 生成各来源总榜 + 补价格历史。
+一条命令初始化演示环境：建表 + 导入三源数据 + 跨站合并 + 生成各来源总榜 + 校验价格历史。
 
 用法：
     python manage.py init_demo              # 用 data/books*.jsonl
     python manage.py init_demo --reset      # 先清空业务表再导入
-
-流程：
-  1. migrate 建表
-  2. 导入当当数据（data/books.jsonl）
-  3. 导入豆瓣数据（data/books_douban.jsonl）
-  4. 导入微信读书数据（data/books_weread.jsonl）
-  5. 跨站合并（按归一化标题匹配同一本书）
-  6. 生成豆瓣/微信读书"总榜"（按评分排序）
-  7. 补价格历史
-
-适合别人 clone 项目后直接跑起来，不需要手工执行多个脚本。
 """
 
 from pathlib import Path
@@ -26,10 +15,11 @@ from django.db import connection
 from django.utils import timezone
 
 from books.models import Book, BookSource, PriceHistory
+from books.queries import clear_analytics_caches
 
 
 class Command(BaseCommand):
-    help = "一键初始化演示数据：migrate + 导入三源数据 + 合并 + 生成总榜 + 补价格历史"
+    help = "一键初始化演示数据：migrate + 导入三源数据 + 合并 + 生成总榜 + 校验价格历史"
 
     def add_arguments(self, parser):
         parser.add_argument("--data", default="data/books.jsonl", help="当当 JSONL 路径")
@@ -47,7 +37,7 @@ class Command(BaseCommand):
         douban_path = self._resolve(options["douban_data"])
         weread_path = self._resolve(options["weread_data"])
 
-        self.stdout.write("[1/6] 建表 ...")
+        self.stdout.write("[1/6] 建表与创建高级数据库对象（视图/触发器/存储过程/全文索引） ...")
         call_command("migrate", verbosity=0)
 
         if options["reset"]:
@@ -57,37 +47,33 @@ class Command(BaseCommand):
         self.stdout.write("[2/6] 导入当当榜单数据 ...")
         call_command("import_books", str(data_path), source="dangdang")
 
-        step = 3
         if not options["skip_douban"] and douban_path.exists():
-            self.stdout.write(f"[{step}/6] 导入豆瓣榜单数据 ...")
+            self.stdout.write("[3/6] 导入豆瓣榜单数据 ...")
             call_command("import_books", str(douban_path), source="douban")
-            step += 1
         else:
-            self.stdout.write(f"[{step}/6] 跳过豆瓣数据")
-            step += 1
+            self.stdout.write("[3/6] 跳过豆瓣数据")
 
         if not options["skip_weread"] and weread_path.exists():
-            self.stdout.write(f"[{step}/6] 导入微信读书数据 ...")
+            self.stdout.write("[4/6] 导入微信读书数据 ...")
             call_command("import_books", str(weread_path), source="weread")
-            step += 1
         else:
-            self.stdout.write(f"[{step}/6] 跳过微信读书数据")
-            step += 1
+            self.stdout.write("[4/6] 跳过微信读书数据")
 
-        self.stdout.write(f"[{step}/6] 跨站合并 + 生成各来源总榜 ...")
+        self.stdout.write("[5/6] 跨站合并（当当主库 + 豆瓣↔微信读书）+ 生成各来源评分总榜 ...")
         call_command("merge_sources")
-        if not options["skip_douban"]:
+        if not options["skip_douban"] and douban_path.exists():
             call_command("build_ranking", source="douban")
-        if not options["skip_weread"]:
+        if not options["skip_weread"] and weread_path.exists():
             call_command("build_ranking", source="weread")
-        step += 1
 
-        self.stdout.write(f"[{step}/6] 补价格历史 ...")
-        created = self._seed_price_history()
+        self.stdout.write("[6/6] 校验价格历史（已由数据库触发器自动审计） ...")
+        backfilled = self._seed_price_history()
+        clear_analytics_caches()
         self.stdout.write(
             self.style.SUCCESS(
                 f"完成：图书 {Book.objects.count()} 本，BookSource "
-                f"{BookSource.objects.count()} 条，新增价格记录 {created} 条。"
+                f"{BookSource.objects.count()} 条，PriceHistory "
+                f"{PriceHistory.objects.count()} 条（手动补录 {backfilled} 条）。"
             )
         )
 
@@ -116,16 +102,11 @@ class Command(BaseCommand):
 
     def _seed_price_history(self):
         now = timezone.now()
-        created = 0
-        for book in Book.objects.all():
-            if book.price is None:
-                continue
-            if not PriceHistory.objects.filter(book=book).exists():
-                PriceHistory.objects.create(
-                    book=book,
-                    price=book.price,
-                    recorded_at=now,
-                    source=book.source,
-                )
-                created += 1
-        return created
+        existing_ids = set(PriceHistory.objects.values_list("book_id", flat=True).distinct())
+        missing = [
+            PriceHistory(book=b, price=b.price, recorded_at=now, source=b.source)
+            for b in Book.objects.filter(price__isnull=False).exclude(id__in=existing_ids)
+        ]
+        if missing:
+            PriceHistory.objects.bulk_create(missing, batch_size=1000)
+        return len(missing)

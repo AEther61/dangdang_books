@@ -1,0 +1,468 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}数据监控与运维 · 书脉 BookPulse 多源图书比价分析{% endblock %}
+
+{% block content %}
+{# ---- Mission-Control Hero ---- #}
+<section class="bp-hero bp-reveal">
+    <div class="d-flex flex-wrap justify-content-between align-items-end gap-3">
+        <div>
+            <div class="bp-eyebrow bp-eyebrow-emerald">
+                <span class="bp-live-dot"></span>
+                MySQL {{ db_info.mysql_version }} · 运行正常
+            </div>
+            <h1 class="bp-hero-title">数据可靠性与运维监控</h1>
+            <p class="bp-hero-sub">
+                实时巡检各数据源字段完整率、MySQL 8.0 高级对象状态、采集审计日志与事务一致性容灾备份清单。
+            </p>
+        </div>
+        <span class="bp-meta-pill font-mono">
+            <span class="bp-dot" style="background: var(--bp-emerald);"></span>
+            {{ db_info.db_name }} · InnoDB
+        </span>
+    </div>
+</section>
+
+{# ---- 4-Column Ops KPI Bento Row ---- #}
+<div class="row g-3 mb-4 bp-reveal bp-delay-1">
+    <div class="col-6 col-lg-3">
+        <div class="bp-kpi-card kpi-blue">
+            <div class="bp-kpi-top">
+                <div class="bp-kpi-label">数据库实例</div>
+                <div class="bp-kpi-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <ellipse cx="12" cy="5" rx="9" ry="3"/>
+                        <path d="M3 5v14a9 3 0 0 0 18 0V5"/>
+                        <path d="M3 12a9 3 0 0 0 18 0"/>
+                    </svg>
+                </div>
+            </div>
+            <div class="bp-kpi-value fs-5 font-mono text-truncate">{{ db_info.db_name }}</div>
+            <div class="bp-kpi-foot font-mono">MySQL {{ db_info.mysql_version }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="bp-kpi-card kpi-amber">
+            <div class="bp-kpi-top">
+                <div class="bp-kpi-label">数据与索引占用</div>
+                <div class="bp-kpi-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="2" y="2" width="20" height="8" rx="2"/>
+                        <rect x="2" y="14" width="20" height="8" rx="2"/>
+                        <line x1="6" y1="6" x2="6.01" y2="6"/>
+                        <line x1="6" y1="18" x2="6.01" y2="18"/>
+                    </svg>
+                </div>
+            </div>
+            <div class="bp-kpi-value" data-countup>{{ db_info.total_size_mb|default:0 }} MB</div>
+            <div class="bp-kpi-foot">含 B-Tree 与 ngram 全文索引</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="bp-kpi-card kpi-emerald">
+            <div class="bp-kpi-top">
+                <div class="bp-kpi-label">高级数据库对象</div>
+                <div class="bp-kpi-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polygon points="12 2 2 7 12 12 22 7 12 2"/>
+                        <polyline points="2 17 12 22 22 17"/>
+                        <polyline points="2 12 12 17 22 12"/>
+                    </svg>
+                </div>
+            </div>
+            <div class="bp-kpi-value fs-5 tabular-nums">
+                {{ views|length }} 视图 / {{ triggers|length }} 触发器 / {{ procedures|length }} 存储过程
+            </div>
+            <div class="bp-kpi-foot">实时读取 information_schema</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="bp-kpi-card kpi-slate">
+            <div class="bp-kpi-top">
+                <div class="bp-kpi-label">本地备份快照</div>
+                <div class="bp-kpi-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                    </svg>
+                </div>
+            </div>
+            <div class="bp-kpi-value" data-countup>{{ backups|length }} 份</div>
+            <div class="bp-kpi-foot font-mono">backups/*.sql</div>
+        </div>
+    </div>
+</div>
+
+{# ---- Data Quality Completeness Matrix ---- #}
+<section class="bp-card mb-4 overflow-hidden bp-reveal bp-delay-2">
+    <div class="bp-card-header">
+        <h2 class="bp-card-title">
+            <span class="bp-accent-bar bp-accent-emerald"></span>
+            <span>各数据源字段完整率监控</span>
+        </h2>
+        <span class="bp-card-subtitle">绿色 ≥ 95% · 蓝色 ≥ 80% · 琥珀 &lt; 80%</span>
+    </div>
+
+    {% if quality_rows %}
+        <div class="px-4 pt-3 pb-1" style="border-bottom: 1px solid var(--bp-border);">
+            <div id="qualityChart" style="height: 220px; width: 100%;"></div>
+        </div>
+    {% endif %}
+
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+            <tr>
+                <th>来源平台</th>
+                <th>价格口径</th>
+                <th class="text-end">收录量</th>
+                <th class="text-end">价格完整率</th>
+                <th class="text-end">评分完整率</th>
+                <th class="text-end">出版日期完整率</th>
+                <th class="text-end">出版社完整率</th>
+                <th class="text-end">站内ID完整率</th>
+            </tr>
+            </thead>
+            <tbody>
+            {% for row in quality_rows %}
+                <tr data-q-item
+                    data-q-label="{{ row.label }}"
+                    data-q-price="{{ row.price_rate }}"
+                    data-q-rating="{{ row.rating_rate }}"
+                    data-q-date="{{ row.date_rate }}"
+                    data-q-pub="{{ row.publisher_rate }}"
+                    data-q-sid="{{ row.source_id_rate }}">
+                    <td>
+                        <span class="bp-src-badge src-{{ row.source }}">
+                            <span class="bp-dot bp-dot-{{ row.source }}"></span>{{ row.label }}
+                        </span>
+                    </td>
+                    <td><span class="bp-tag-chip">{{ row.price_type }}</span></td>
+                    <td class="text-end tabular-nums fw-semibold">{{ row.total_records }}</td>
+                    <td class="text-end">
+                        <div class="bp-progress-cell">
+                            <span class="bp-progress-bar">
+                                <span class="bp-progress-fill {% if row.price_rate >= 95 %}bp-fill-emerald{% elif row.price_rate >= 80 %}bp-fill-blue{% else %}bp-fill-amber{% endif %}"
+                                      style="width: {{ row.price_rate }}%;"></span>
+                            </span>
+                            <span class="tabular-nums small fw-semibold">{{ row.price_rate }}%</span>
+                        </div>
+                    </td>
+                    <td class="text-end">
+                        <div class="bp-progress-cell">
+                            <span class="bp-progress-bar">
+                                <span class="bp-progress-fill {% if row.rating_rate >= 95 %}bp-fill-emerald{% elif row.rating_rate >= 80 %}bp-fill-blue{% else %}bp-fill-amber{% endif %}"
+                                      style="width: {{ row.rating_rate }}%;"></span>
+                            </span>
+                            <span class="tabular-nums small">{{ row.rating_rate }}%</span>
+                        </div>
+                    </td>
+                    <td class="text-end">
+                        <div class="bp-progress-cell">
+                            <span class="bp-progress-bar">
+                                <span class="bp-progress-fill {% if row.date_rate >= 95 %}bp-fill-emerald{% elif row.date_rate >= 80 %}bp-fill-blue{% else %}bp-fill-amber{% endif %}"
+                                      style="width: {{ row.date_rate }}%;"></span>
+                            </span>
+                            <span class="tabular-nums small">{{ row.date_rate }}%</span>
+                        </div>
+                    </td>
+                    <td class="text-end">
+                        <div class="bp-progress-cell">
+                            <span class="bp-progress-bar">
+                                <span class="bp-progress-fill {% if row.publisher_rate >= 95 %}bp-fill-emerald{% elif row.publisher_rate >= 80 %}bp-fill-blue{% else %}bp-fill-amber{% endif %}"
+                                      style="width: {{ row.publisher_rate }}%;"></span>
+                            </span>
+                            <span class="tabular-nums small">{{ row.publisher_rate }}%</span>
+                        </div>
+                    </td>
+                    <td class="text-end">
+                        <div class="bp-progress-cell">
+                            <span class="bp-progress-bar">
+                                <span class="bp-progress-fill {% if row.source_id_rate >= 99 %}bp-fill-emerald{% elif row.source_id_rate >= 80 %}bp-fill-blue{% else %}bp-fill-amber{% endif %}"
+                                      style="width: {{ row.source_id_rate }}%;"></span>
+                            </span>
+                            <span class="tabular-nums small fw-semibold">{{ row.source_id_rate }}%</span>
+                        </div>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+{# ---- MySQL Advanced Objects & Business Table Scale ---- #}
+<section class="row g-4 mb-4 bp-reveal bp-delay-3">
+    <div class="col-lg-6">
+        <div class="bp-card h-100">
+            <div class="bp-card-header">
+                <h2 class="bp-card-title">
+                    <span class="bp-accent-bar"></span>
+                    <span>MySQL 高级数据库对象（实时元数据）</span>
+                </h2>
+            </div>
+            <div class="bp-card-body">
+                <div class="small fw-semibold text-uppercase mb-2" style="color: var(--bp-muted); letter-spacing: 0.04em;">分析视图（Views）</div>
+                <div class="mb-3">
+                    {% for v in views %}
+                        <div class="bp-db-obj-item">
+                            <code>{{ v.name }}</code>
+                            <span class="bp-tech-badge">ACTIVE</span>
+                        </div>
+                    {% empty %}
+                        <div class="small" style="color: var(--bp-muted);">暂无视图</div>
+                    {% endfor %}
+                </div>
+
+                <div class="small fw-semibold text-uppercase mb-2" style="color: var(--bp-muted); letter-spacing: 0.04em;">价格审计触发器（Triggers）</div>
+                <div class="mb-3">
+                    {% for t in triggers %}
+                        <div class="bp-db-obj-item">
+                            <code>{{ t.name }}</code>
+                            <span class="small font-mono" style="color: var(--bp-muted);">{{ t.timing }} {{ t.event }} ON {{ t.target_table }}</span>
+                        </div>
+                    {% empty %}
+                        <div class="small" style="color: var(--bp-muted);">暂无触发器</div>
+                    {% endfor %}
+                </div>
+
+                <div class="small fw-semibold text-uppercase mb-2" style="color: var(--bp-muted); letter-spacing: 0.04em;">存储过程与全文索引</div>
+                <div>
+                    {% for p in procedures %}
+                        <div class="bp-db-obj-item">
+                            <code>{{ p.name }}</code>
+                            <span class="bp-tech-badge tech-dark">{{ p.kind }}</span>
+                        </div>
+                    {% endfor %}
+                    {% for ft in fulltext_indexes %}
+                        <div class="bp-db-obj-item">
+                            <code>{{ ft.index_name }} ({{ ft.table_name }}: {{ ft.columns }})</code>
+                            <span class="bp-tech-badge tech-emerald">FULLTEXT ngram</span>
+                        </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="bp-card h-100 overflow-hidden">
+            <div class="bp-card-header">
+                <h2 class="bp-card-title">
+                    <span class="bp-accent-bar bp-accent-azure"></span>
+                    <span>业务表规模与索引概览</span>
+                </h2>
+                <span class="bp-card-subtitle">相对存储占比条</span>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover table-sm align-middle mb-0">
+                    <thead>
+                    <tr>
+                        <th>表名</th>
+                        <th>引擎</th>
+                        <th class="text-end">估算行数</th>
+                        <th class="text-end">占用</th>
+                        <th class="text-end">索引数</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    {% for t in table_stats %}
+                        <tr data-table-size-kb="{{ t.size_kb }}">
+                            <td><code>{{ t.table_name }}</code></td>
+                            <td class="small font-mono" style="color: var(--bp-muted);">{{ t.engine }}</td>
+                            <td class="text-end tabular-nums">{{ t.approx_rows }}</td>
+                            <td class="text-end">
+                                <div class="bp-size-wrap">
+                                    <span class="bp-size-bar d-none d-sm-inline-block" aria-hidden="true">
+                                        <span class="bp-size-bar-fill"></span>
+                                    </span>
+                                    <span class="tabular-nums small fw-medium">{{ t.size_kb }} KB</span>
+                                </div>
+                            </td>
+                            <td class="text-end"><span class="bp-tag-chip tabular-nums">{{ t.index_count }}</span></td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</section>
+
+{# ---- Crawl & Import Audit Log ---- #}
+<section class="bp-card mb-4 overflow-hidden bp-reveal bp-delay-4">
+    <div class="bp-card-header">
+        <h2 class="bp-card-title">
+            <span class="bp-accent-bar bp-accent-amber"></span>
+            <span>采集与导入审计日志（crawl_log）</span>
+        </h2>
+        <span class="bp-card-subtitle">最近 20 条执行记录</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+            <tr>
+                <th>ID</th>
+                <th>来源</th>
+                <th>状态</th>
+                <th class="text-end">发现条数</th>
+                <th class="text-end">成功入库</th>
+                <th>开始时间</th>
+                <th class="text-end">耗时</th>
+                <th>备注</th>
+            </tr>
+            </thead>
+            <tbody>
+            {% for log in crawl_logs %}
+                <tr>
+                    <td class="font-mono small" style="color: var(--bp-muted);">#{{ log.id }}</td>
+                    <td>
+                        <span class="bp-src-badge src-{{ log.source }}">
+                            <span class="bp-dot bp-dot-{{ log.source }}"></span>{{ log.source_label }}
+                        </span>
+                    </td>
+                    <td>
+                        <span class="bp-status-pill {% if log.status == 'success' %}bp-status-success{% elif log.status == 'partial' %}bp-status-partial{% else %}bp-status-failed{% endif %}">
+                            {{ log.status }}
+                        </span>
+                    </td>
+                    <td class="text-end tabular-nums">{{ log.records_found }}</td>
+                    <td class="text-end tabular-nums fw-semibold">{{ log.records_saved }}</td>
+                    <td class="small tabular-nums text-nowrap" style="color: var(--bp-ink-2);">{{ log.started_at|date:"Y-m-d H:i:s" }}</td>
+                    <td class="text-end text-nowrap tabular-nums">
+                        {% if log.duration_sec is not None %}
+                            <span class="bp-tag-chip font-mono">{{ log.duration_sec }}s</span>
+                        {% else %}—{% endif %}
+                    </td>
+                    <td class="small" style="color: var(--bp-muted);" title="{{ log.message|default:'无异常' }}">
+                        {{ log.message|default:"无异常"|truncatechars:50 }}
+                    </td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="8" class="text-center p-4" style="color: var(--bp-muted);">暂无采集日志。</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+{# ---- Backup & Disaster Recovery Vault ---- #}
+<section class="bp-card overflow-hidden">
+    <div class="bp-card-header">
+        <h2 class="bp-card-title">
+            <span class="bp-accent-bar bp-accent-vermilion"></span>
+            <span>数据备份与容灾恢复</span>
+        </h2>
+        <span class="bp-tech-badge tech-emerald">--single-transaction</span>
+    </div>
+    <div class="bp-card-body">
+        <p class="small mb-3" style="color: var(--bp-ink-2);">
+            系统内置事务一致性逻辑备份命令（<code>mysqldump --single-transaction --routines --triggers</code>），支持一键导出全库数据及视图/触发器/存储过程，配合 <code>init_demo --reset</code> 实现离线秒级重建。
+        </p>
+
+        <div class="bp-cli-box mb-3">
+            <div>
+                <span class="bp-cli-prompt">$</span>
+                <span id="backupCliCmd">python manage.py backup_db --verify</span>
+            </div>
+            <button type="button" class="bp-copy-btn js-copy-btn" data-copy-target="#backupCliCmd">复制命令</button>
+        </div>
+
+        {% if backups %}
+            <div class="table-responsive rounded-3" style="border: 1px solid var(--bp-border);">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead>
+                    <tr>
+                        <th>备份文件名</th>
+                        <th class="text-end">大小</th>
+                        <th>生成时间</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    {% for b in backups %}
+                        <tr>
+                            <td><code>backups/{{ b.name }}</code></td>
+                            <td class="text-end tabular-nums"><span class="bp-tag-chip">{{ b.size_kb }} KB</span></td>
+                            <td class="small tabular-nums" style="color: var(--bp-muted);">{{ b.modified_at|date:"Y-m-d H:i:s" }}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="alert alert-light border mb-0 small">
+                当前 <code>backups/</code> 目录暂无快照，可运行 <code>python manage.py backup_db --verify</code> 立即生成一份校验通过的全库备份。
+            </div>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'vendor/echarts/echarts.min.js' %}"></script>
+<script>
+    (function () {
+        const el = document.getElementById("qualityChart");
+        const rows = document.querySelectorAll("[data-q-item]");
+        if (!el || !rows.length) return;
+
+        const labels = [];
+        const priceArr = [];
+        const ratingArr = [];
+        const dateArr = [];
+        const pubArr = [];
+        const sidArr = [];
+
+        rows.forEach(function (r) {
+            labels.push(r.dataset.qLabel || "");
+            priceArr.push(parseFloat(r.dataset.qPrice) || 0);
+            ratingArr.push(parseFloat(r.dataset.qRating) || 0);
+            dateArr.push(parseFloat(r.dataset.qDate) || 0);
+            pubArr.push(parseFloat(r.dataset.qPub) || 0);
+            sidArr.push(parseFloat(r.dataset.qSid) || 0);
+        });
+
+        window.BookPulse.registerChart(el, function (t) {
+            return {
+                color: [t.palette[0], t.palette[2], t.palette[3], "#8B5CF6", t.platforms.dangdang],
+                tooltip: {
+                    trigger: "axis",
+                    axisPointer: {type: "shadow"},
+                    backgroundColor: t.tooltipBg,
+                    borderColor: t.tooltipBorder,
+                    textStyle: {color: t.tooltipText},
+                    valueFormatter: function (v) { return v + "%"; }
+                },
+                legend: {
+                    top: 0,
+                    right: 0,
+                    icon: "circle",
+                    itemWidth: 8,
+                    itemHeight: 8,
+                    textStyle: {color: t.muted, fontSize: 11}
+                },
+                grid: {left: 10, right: 14, top: 34, bottom: 10, containLabel: true},
+                xAxis: {
+                    type: "category",
+                    data: labels,
+                    axisLine: {lineStyle: {color: t.axisLine}},
+                    axisLabel: {color: t.text, fontWeight: 600}
+                },
+                yAxis: {
+                    type: "value",
+                    max: 100,
+                    axisLabel: {color: t.muted, formatter: "{value}%"},
+                    splitLine: {lineStyle: {color: t.splitLine, type: "dashed"}}
+                },
+                series: [
+                    {name: "价格", type: "bar", barMaxWidth: 20, itemStyle: {borderRadius: [4, 4, 0, 0]}, data: priceArr},
+                    {name: "评分", type: "bar", barMaxWidth: 20, itemStyle: {borderRadius: [4, 4, 0, 0]}, data: ratingArr},
+                    {name: "出版日期", type: "bar", barMaxWidth: 20, itemStyle: {borderRadius: [4, 4, 0, 0]}, data: dateArr},
+                    {name: "出版社", type: "bar", barMaxWidth: 20, itemStyle: {borderRadius: [4, 4, 0, 0]}, data: pubArr},
+                    {name: "站内ID", type: "bar", barMaxWidth: 20, itemStyle: {borderRadius: [4, 4, 0, 0]}, data: sidArr}
+                ]
+            };
+        });
+    })();
+</script>
+{% endblock %}

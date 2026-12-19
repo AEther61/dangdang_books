@@ -4,17 +4,15 @@
 
 **数据来源：三站真实爬取。** 仓库自带当当 + 豆瓣 + 微信读书三个来源：
 
-| 来源 | 数据量 | 说明 |
-|---|---|---|
-| 当当 | 9608 条（44 个分类 × 11 个时间周期） | `data/books.jsonl` |
-| 豆瓣读书 | 8002 条标签榜数据（25 个标签） | `data/books_douban.jsonl` |
-| 微信读书 | 8453 条分类榜数据（19 个大类） | `data/books_weread.jsonl` |
+| 来源 | 价格口径 | 数据量 | 说明 |
+|---|---|---|---|
+| 当当 | 纸书折后现价 | 9,608 条（44 个分类 × 11 个时间周期） | `data/books.jsonl` |
+| 豆瓣读书 | 出版社官方定价 / 口碑 | 8,002 条标签榜数据（25 个标签） | `data/books_douban.jsonl` |
+| 微信读书 | 电子书价格 | 8,453 条分类榜数据（19 个大类） | `data/books_weread.jsonl` |
 
-三站数据按**归一化书名**自动合并同一本书，形成 **986 本多源比价书**（同时有 2 个及以上来源的价格）。
+三站数据采用**两阶段严格校验合并**（`douban/weread → dangdang`，再 `weread → douban`，作者冲突自动拦截），形成 **1,573 本多源比价图书**（其中 **225 本三站齐全**、**1,348 本两站覆盖**）。
 
-核心能力：**多来源筛选**（首页图表 / 列表都可按来源切换）+ **同书跨站合并** + **多方比价**。
-
-当前版本以“能演示”为目标：**真实榜单数据 + 多源比价 + 3 个核心页面**，不做登录、不做自定义增删改后台、不做 PPT 和演示视频。
+核心能力：**多来源联动筛选（按 `book_source`）** + **跨站同书合并与口径区分比价** + **MySQL 8.0 高级对象（ngram 全文索引 / 分析视图 / 窗口函数 / 价格审计触发器 / 存储过程）** + **数据完整率与容灾备份监控** + **静态资源全本地化（100% 离线可演示）**。
 
 ## 1. 技术栈
 
@@ -24,9 +22,10 @@
 | Django | 6.0.4 |
 | MySQL | 8.0+，库名 `dangdang_books` |
 | 驱动 | PyMySQL |
-| 页面 | Django Templates + Bootstrap 5 CDN |
-| 图表 | ECharts CDN |
-| 数据访问 | 常规查询用 Django ORM，仪表盘统计用原生 SQL |
+| 页面 | Django Templates + Bootstrap 5.3.3（已本地化至 `static/vendor/`） |
+| 图表 | ECharts 5.5.1（已本地化至 `static/vendor/`，离线可用） |
+| 数据访问 | 常规筛选用 Django ORM；统计分析、视图、窗口函数与元数据监控用原生参数化 SQL |
+| 高级数据库对象 | `FULLTEXT (ngram)`、`v_multi_source_comparison`、`v_monthly_rank_momentum`、价格审计触发器、`sp_sync_book_from_sources` |
 
 ## 2. 目录结构
 
@@ -40,23 +39,32 @@ dangdang_books/
 │   ├── urls.py
 │   └── __init__.py           # 注册 PyMySQL
 ├── books/                    # 核心应用
-│   ├── models.py             # 10 张表（含 BookSource 多源比价表）
-│   ├── views.py              # 仪表盘 / 列表 / 详情（支持来源筛选）
+│   ├── models.py             # 10 张业务表（含 BookSource 与分平台 RankingSnapshot）
+│   ├── views.py              # 5 个核心页面（仪表盘/列表/详情/比价异动分析/数据运维监控）
 │   ├── urls.py
-│   ├── queries.py            # 仪表盘原生 SQL（支持来源筛选）
+│   ├── queries.py            # 原生 SQL 分析层（视图/窗口函数/information_schema 巡检）
+│   ├── tests.py              # 14 项自动化测试（模型/导入/合并/触发器/视图/全页面）
 │   ├── admin.py
+│   ├── migrations/           # 0001~0008（含 0006 高级对象、0007~0008 性能索引与触发器维护计数）
 │   └── management/commands/
-│       ├── init_demo.py      # 一键建表 + 导入多源数据 + 合并
-│       ├── merge_sources.py  # 跨站合并（同书多源）
-│       ├── import_books.py   # 导入 JSONL（支持多来源）
-│       └── seed_data.py      # 生成 120 条模拟数据（备用）
+│       ├── init_demo.py      # 一键建表 + 导入三源数据 + 两阶段合并 + 生成分站总榜
+│       ├── merge_sources.py  # 两阶段跨站合并（作者冲突拦截 + 元数据/榜单迁移）
+│       ├── build_ranking.py  # 按 book_source 生成豆瓣/微信读书独立评分总榜
+│       ├── import_books.py   # 幂等导入 JSONL（弹性日期解析 + 空价保护）
+│       ├── backup_db.py      # 一键事务一致性备份（mysqldump）与 DDL 导出
+│       └── seed_data.py      # 生成 120 条模拟数据（离线备用）
 ├── scraper/
 │   ├── fetch_ranking.py      # 当当榜单采集脚本
-│   └── fetch_douban.py       # 豆瓣读书标签采集脚本
-├── templates/                # 页面模板（含来源筛选、多方比价）
-├── static/css/style.css
-├── data/                     # 榜单数据（JSONL）：books.jsonl / books_douban.jsonl
-├── docs/                     # E-R 图、表结构说明、实验脚本
+│   ├── fetch_douban.py       # 豆瓣读书标签采集脚本
+│   └── fetch_weread.py       # 微信读书分类榜采集脚本
+├── templates/                # 5 个核心页面模板
+├── static/
+│   ├── css/style.css
+│   ├── js/app.js             # 主题切换、图表自适应、快捷键、SQL 高亮与复制
+│   └── vendor/               # 本地化 Bootstrap 5.3.3 & ECharts 5.5.1
+├── data/                     # 三源标准数据集（books / books_douban / books_weread.jsonl）
+├── backups/                  # 本地数据库备份目录（.sql 已 gitignore）
+├── docs/                     # E-R 图、schema.sql、性能优化实验脚本与 UTF-8 报告
 └── scripts/init_db.sql
 ```
 
@@ -115,22 +123,7 @@ DB_PORT=3306
 
 ### 3.4 一键初始化数据（推荐）
 
-建表 + 导入当当/豆瓣双源数据 + 跨站合并 + 补价格历史，**一条命令搞定**：
-
-```bash
-python manage.py init_demo
-```
-
-这条命令读取仓库里的三份标准数据，完成：
-
-1. `migrate` 建表
-2. `import_books` 导入**当当**数据（`data/books.jsonl`，9608 条）
-3. `import_books` 导入**豆瓣**数据（`data/books_douban.jsonl`，8002 条）
-4. `import_books` 导入**微信读书**数据（`data/books_weread.jsonl`，8453 条）
-5. `merge_sources` 跨站合并（按归一化书名匹配同一本书）+ `build_ranking` 生成豆瓣/微信读书总榜
-6. 为每本书补一条初始价格记录
-
-重复执行不会重复插入；想彻底重置为仓库里的标准数据：
+建表（含视图/触发器/存储过程/全文索引）+ 导入当当/豆瓣/微信读书三源数据 + 两阶段严格合并 + 分站总榜生成，**一条命令搞定**：
 
 ```bash
 python manage.py init_demo --reset
@@ -140,15 +133,18 @@ python manage.py init_demo --reset
 
 | 内容 | 数量 |
 |---|---|
-| 图书 | 22550（当当 7860 + 微信读书 7354 + 豆瓣 7336） |
-| 多源比价图书 | **986**（同时有 2 个及以上来源的价格） |
-| BookSource（来源记录） | 23774 |
-| 排行榜分类 | 44（当当）+ 25（豆瓣）+ 19（微信读书） |
-| 榜单记录 | 9608（当当，含 11 个时间周期） |
-| 价格历史 | 21309（有价格的图书） |
-| 采集日志 | 多条 |
+| 标准图书（`book`） | **22,347**（主来源：当当 7,860 + 豆瓣 7,448 + 微信读书 7,039） |
+| 平台来源记录（`book_source`） | **24,145**（当当 7,860 + 豆瓣 7,832 + 微信读书 8,453，`source_id` 完整率 100%） |
+| 多源比价图书（`v_multi_source_comparison`） | **1,573**（2 站 1,348 本 + 3 站齐全 225 本；拦截作者冲突 591 起） |
+| 榜单快照（`ranking_snapshot`） | 分平台隔离（当当 11 周期月榜/当期榜 + 豆瓣/微信读书各 1,000 条评分总榜） |
+| 价格审计历史（`price_history`） | **23,008**（由 MySQL 触发器自动写入） |
+| 采集/导入日志（`crawl_log`） | 3 条（全量成功） |
 
-> 离线兜底：`python manage.py migrate` + `python manage.py seed_data` 会生成 120 条**模拟**数据，仅在没有网络、需要快速看页面时使用，**不是**项目的标准数据。
+> 常用运维与测试命令：
+> - 运行自动化测试：`python manage.py test books -v 2`（14 项测试全部通过）
+> - 一键全库备份校验：`python manage.py backup_db --verify`
+> - 导出最新 DDL：`python manage.py backup_db --schema-only --out docs/schema.sql`
+> - 重跑性能对比实验：`python docs/perf_experiment.py`
 
 ### 3.5 启动
 
@@ -159,8 +155,10 @@ python manage.py runserver
 打开：
 
 - 仪表盘：<http://127.0.0.1:8000/>
-- 图书列表：<http://127.0.0.1:8000/books/>
-- 图书详情：从列表点进任意一本书
+- 图书列表：<http://127.0.0.1:8000/books/>（支持 `?multi=2` / `?multi=3` 与 `ngram` 全文索引）
+- 比价与异动分析：<http://127.0.0.1:8000/analytics/>（MySQL 视图 + 窗口函数 + SQL 折叠面板）
+- 数据监控与运维：<http://127.0.0.1:8000/system/>（数据完整率、高级数据库对象、采集日志、本地备份）
+- 图书详情：从任意列表或榜单点进单本图书
 - 后台管理：<http://127.0.0.1:8000/admin/>（可选，先执行 `python manage.py createsuperuser`）
 
 ### 3.6 在 PyCharm 中运行
@@ -317,33 +315,28 @@ python manage.py import_books data/books.jsonl --source dangdang
 
 ## 5. 核心页面
 
-| 页面 | 路由 | 数据来源 |
+| 页面 | 路由 | 数据来源与核心能力 |
 |---|---|---|
-| 仪表盘 | `/` | `book`、`publisher`、`author`、`ranking_snapshot`、`book_source` 聚合查询，**支持 `?source=all\|dangdang\|douban` 来源筛选** |
-| 图书列表 | `/books/` | `book` + `book_author` + `book_category`，支持搜索/分类/排序/分页 + **来源筛选** |
-| 图书详情 | `/books/<id>/` | `book`、`book_source`（**多方比价**）、`ranking_snapshot`、`price_history` |
-
-**多源比价**：
-
-- 首页顶部有来源切换按钮（全部来源 / 当当 / 豆瓣读书）。切换后 5 个数字卡片、两个图表、Top10 榜都跟着变
-- 首页新增「来源网站分布」饼图（默认展示全部来源的总分布）
-- 图书列表新增「来源」列：多源书显示绿色「比价」标记
-- 图书详情新增「多方比价」卡片：列出各站价格、评分、评论数，标注「最低价」「最高分」，附原页面链接
+| 仪表盘 | `/` | 按 `book_source` 联动筛选全部 KPI、出版社柱图、价格区间饼图、三平台收录分布与分平台隔离总榜 Top 10 |
+| 图书列表 | `/books/` | 支持 `book_source` 来源筛选、多源比价筛选（≥2站 / 3站齐全）、`ngram` 全文索引切换、查询耗时显示、空值置底排序 |
+| 图书详情 | `/books/<id>/` | 封面容错展示、区分价格口径的多方比价（纸书现价 / 官方定价 / 电子书价）与差价解读、当当总榜趋势折线图、触发器价格审计历史 |
+| 比价与异动分析 | `/analytics/` | 基于 `v_multi_source_comparison`（纸书超值折扣 / 口碑分歧 / 纸电价差）与 `v_monthly_rank_momentum`（`LAG()` 黑马榜 / 常青榜），附“查看底层 SQL”面板 |
+| 数据监控与运维 | `/system/` | 各平台字段完整率、MySQL 视图/触发器/存储过程/全文索引实时元数据、`crawl_log` 审计日志与本地备份快照清单 |
 
 ## 6. 验收检查
 
 ```text
-[ ] python manage.py check 无报错
-[ ] python manage.py init_demo 无报错
-[ ] 数据来自 MySQL，不是 SQLite
-[ ] 至少有 100 条图书数据（当前为 22550 本图书 / 23774 条 BookSource）
-[ ] 数据来自真实爬取，data/books.jsonl + data/books_douban.jsonl 可追溯
-[ ] 多源比价：986 本书同时有 2 个及以上来源的价格
-[ ] /            仪表盘能打开，有数字卡片和图表，支持来源筛选
-[ ] /books/      列表能显示数据、搜索、分类筛选、分页、来源筛选
-[ ] /books/<id>/ 详情能显示基本信息、多方比价、榜单、价格历史
-[ ] 能画出 E-R 图，讲清每张表存什么
-[ ] 能现场执行 1–2 条 SQL 查询
+[x] python manage.py check 无报错
+[x] python manage.py test books -v 2 全部 14 项自动化测试通过
+[x] python manage.py init_demo --reset 无报错，数据来自 MySQL 8.0
+[x] 22,347 本图书 / 24,145 条 BookSource / 1,573 本多源比价图书（225 本三站齐全）
+[x] 静态资源（Bootstrap 5.3.3 & ECharts 5.5.1）全本地化，断网可演示
+[x] /            仪表盘按 book_source 联动，总榜 Top 10 按平台隔离无重复排名
+[x] /books/      支持多源比价一键筛选、ngram 全文索引检索、空值置底排序
+[x] /books/<id>/ 详情页口径清晰、无空价崩溃、无空价误标“最低价”、含排名趋势图
+[x] /analytics/  实时展示 MySQL 视图与 8.0 窗口函数分析结果及底层 SQL
+[x] /system/     实时展示完整率、高级数据库对象状态、crawl_log 与本地备份
+[x] python manage.py backup_db --verify 一键备份与校验通过
 ```
 
 E-R 图、表结构说明和索引优化实验见 [`docs/数据库设计.md`](docs/数据库设计.md)。

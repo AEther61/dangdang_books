@@ -1,78 +1,186 @@
+MySQL 版本：8.0.46 | 当前真实 book 表行数：22347
 
-======================================================================
-## A1 ���� 120 �У�idx_book_rating ���ڣ�
+==========================================================================
+## 1A 真实全量表（22347 行，idx_book_rating 存在）
 SQL: SELECT id, title, price, rating FROM book ORDER BY rating DESC LIMIT 20
-----------------------------------------------------------------------
--> Limit: 20 row(s)  (cost=13.2 rows=20) (actual time=0.0922..0.0934 rows=20 loops=1)
-    -> Sort: book.rating DESC, limit input to 20 row(s) per chunk  (cost=13.2 rows=120) (actual time=0.0914..0.0925 rows=20 loops=1)
-        -> Table scan on book  (cost=13.2 rows=120) (actual time=0.0383..0.0684 rows=120 loops=1)
+--------------------------------------------------------------------------
+-> Limit: 20 row(s)  (cost=0.0977 rows=20) (actual time=0.0359..0.0646 rows=20 loops=1)
+    -> Index scan on book using idx_book_rating (reverse)  (cost=0.0977 rows=20) (actual time=0.035..0.0629 rows=20 loops=1)
 
 
-======================================================================
-## A2 ɾ�� idx_book_rating ��
+==========================================================================
+## 1B 真实全量表（22347 行，删除 idx_book_rating 后）
 SQL: SELECT id, title, price, rating FROM book ORDER BY rating DESC LIMIT 20
-----------------------------------------------------------------------
--> Limit: 20 row(s)  (cost=13.2 rows=20) (actual time=0.0923..0.0936 rows=20 loops=1)
-    -> Sort: book.rating DESC, limit input to 20 row(s) per chunk  (cost=13.2 rows=120) (actual time=0.0917..0.0924 rows=20 loops=1)
-        -> Table scan on book  (cost=13.2 rows=120) (actual time=0.0252..0.0556 rows=120 loops=1)
+--------------------------------------------------------------------------
+-> Limit: 20 row(s)  (cost=2332 rows=20) (actual time=8.65..8.66 rows=20 loops=1)
+    -> Sort: book.rating DESC, limit input to 20 row(s) per chunk  (cost=2332 rows=22282) (actual time=8.65..8.65 rows=20 loops=1)
+        -> Table scan on book  (cost=2332 rows=22282) (actual time=0.0651..6.42 rows=22347 loops=1)
 
 
-======================================================================
-## A3 �ָ� idx_book_rating ��
+==========================================================================
+## 1C 真实全量表（22347 行，恢复 idx_book_rating 后）
 SQL: SELECT id, title, price, rating FROM book ORDER BY rating DESC LIMIT 20
-----------------------------------------------------------------------
--> Limit: 20 row(s)  (cost=13.2 rows=20) (actual time=0.0603..0.0615 rows=20 loops=1)
-    -> Sort: book.rating DESC, limit input to 20 row(s) per chunk  (cost=13.2 rows=120) (actual time=0.0596..0.0605 rows=20 loops=1)
-        -> Table scan on book  (cost=13.2 rows=120) (actual time=0.0105..0.0369 rows=120 loops=1)
+--------------------------------------------------------------------------
+-> Limit: 20 row(s)  (cost=0.0954 rows=20) (actual time=0.0319..0.0557 rows=20 loops=1)
+    -> Index scan on book using idx_book_rating  (cost=0.0954 rows=20) (actual time=0.0311..0.0539 rows=20 loops=1)
 
 
-�Ŵ������: 200040
+==========================================================================
+## 2A 真实全量表（22347 行）前导通配符 LIKE 检索
+SQL: SELECT id, title, price, rating FROM book WHERE title LIKE '%人工智能%' LIMIT 20
+--------------------------------------------------------------------------
+-> Limit: 20 row(s)  (cost=2332 rows=20) (actual time=0.371..2.5 rows=20 loops=1)
+    -> Filter: (book.title like '%人工智能%')  (cost=2332 rows=2476) (actual time=0.371..2.5 rows=20 loops=1)
+        -> Table scan on book  (cost=2332 rows=22282) (actual time=0.0787..1.48 rows=4973 loops=1)
 
-======================================================================
-## B1 20 ����������
+
+==========================================================================
+## 2B 真实全量表（22347 行）FULLTEXT (ngram) 全文索引检索
+SQL: SELECT id, title, price, rating FROM book WHERE MATCH(title, subtitle) AGAINST('人工智能' IN NATURAL LANGUAGE MODE) LIMIT 20
+--------------------------------------------------------------------------
+-> Limit: 20 row(s)  (cost=0.35 rows=1) (actual time=0.0308..0.0766 rows=20 loops=1)
+    -> Filter: (match book.title,book.subtitle against ('人工智能'))  (cost=0.35 rows=1) (actual time=0.0308..0.076 rows=20 loops=1)
+        -> Full-text index search on book using ft_book_title (title='人工智能')  (cost=0.35 rows=1) (actual time=0.0296..0.0734 rows=20 loops=1)
+
+
+放大测试表 book_scale 行数：200000
+
+==========================================================================
+## 1D 200000 行放大表（无索引排序）
 SQL: SELECT id, title, price, rating FROM book_scale ORDER BY rating DESC LIMIT 20
-----------------------------------------------------------------------
--> Limit: 20 row(s)  (cost=20004 rows=20) (actual time=93.7..93.7 rows=20 loops=1)
-    -> Sort: book_scale.rating DESC, limit input to 20 row(s) per chunk  (cost=20004 rows=200040) (actual time=93.7..93.7 rows=20 loops=1)
-        -> Table scan on book_scale  (cost=20004 rows=200040) (actual time=0.0694..57.8 rows=200040 loops=1)
+--------------------------------------------------------------------------
+-> Limit: 20 row(s)  (cost=19507 rows=20) (actual time=96.4..96.4 rows=20 loops=1)
+    -> Sort: book_scale.rating DESC, limit input to 20 row(s) per chunk  (cost=19507 rows=191947) (actual time=96.4..96.4 rows=20 loops=1)
+        -> Table scan on book_scale  (cost=19507 rows=191947) (actual time=0.0737..62.1 rows=200000 loops=1)
 
 
-======================================================================
-## B2 20 ����������
+==========================================================================
+## 1E 200000 行放大表（创建 idx_scale_rating DESC 索引后）
 SQL: SELECT id, title, price, rating FROM book_scale ORDER BY rating DESC LIMIT 20
-----------------------------------------------------------------------
--> Limit: 20 row(s)  (cost=225e-6 rows=20) (actual time=0.0386..0.0601 rows=20 loops=1)
-    -> Index scan on book_scale using idx_scale_rating (reverse)  (cost=225e-6 rows=20) (actual time=0.0379..0.0585 rows=20 loops=1)
+--------------------------------------------------------------------------
+-> Limit: 20 row(s)  (cost=0.0328 rows=20) (actual time=0.0318..0.0567 rows=20 loops=1)
+    -> Index scan on book_scale using idx_scale_rating  (cost=0.0328 rows=20) (actual time=0.0308..0.0552 rows=20 loops=1)
 
 
-��ʱ����������
-
-======================================================================
-## C1 �����ܰ� Top10��idx_ranking_date_rank��
-SQL: 
-        SELECT b.title, rs.rank_no
-        FROM ranking_snapshot rs JOIN book b ON b.id = rs.book_id
-        WHERE rs.snapshot_date = (SELECT MAX(snapshot_date) FROM ranking_snapshot)
-          AND rs.category_id IS NULL
-        ORDER BY rs.rank_no LIMIT 10
-    
-----------------------------------------------------------------------
--> Limit: 10 row(s)  (cost=23.2 rows=10) (actual time=0.0697..0.092 rows=10 loops=1)
-    -> Nested loop inner join  (cost=23.2 rows=50) (actual time=0.0692..0.0911 rows=10 loops=1)
-        -> Filter: ((rs.snapshot_date = (select #2)) and (rs.category_id is null))  (cost=5.75 rows=50) (actual time=0.0597..0.0631 rows=10 loops=1)
-            -> Index lookup on rs using idx_ranking_date_rank (snapshot_date=(select #2))  (cost=5.75 rows=50) (actual time=0.0573..0.0587 rows=10 loops=1)
-            -> Select #2 (subquery in condition; run only once)
-                -> Rows fetched before execution  (cost=0..0 rows=1) (actual time=100e-6..200e-6 rows=1 loops=1)
-        -> Single-row index lookup on b using PRIMARY (id=rs.book_id)  (cost=0.252 rows=1) (actual time=0.00257..0.00259 rows=1 loops=10)
+==========================================================================
+## 2C 200000 行放大表 LIKE '%人工智能%'（无法命中 B-Tree）
+SQL: SELECT id, title, price, rating FROM book_scale WHERE title LIKE '%人工智能%' LIMIT 20
+--------------------------------------------------------------------------
+-> Limit: 20 row(s)  (cost=19507 rows=20) (actual time=1.97..7.91 rows=20 loops=1)
+    -> Filter: (book_scale.title like '%人工智能%')  (cost=19507 rows=21325) (actual time=1.97..7.91 rows=20 loops=1)
+        -> Table scan on book_scale  (cost=19507 rows=191947) (actual time=0.0272..3.56 rows=19622 loops=1)
 
 
-======================================================================
-## C2 ĳ��۸���ʷ��idx_price_book_time��
-SQL: 
-        SELECT price, recorded_at FROM price_history
-        WHERE book_id = 1 ORDER BY recorded_at DESC LIMIT 12
-    
-----------------------------------------------------------------------
--> Limit: 12 row(s)  (cost=2.17 rows=3) (actual time=0.0115..0.0128 rows=3 loops=1)
-    -> Index lookup on price_history using idx_price_book_time (book_id=1)  (cost=2.17 rows=3) (actual time=0.011..0.0121 rows=3 loops=1)
+==========================================================================
+## 2D 200000 行放大表 FULLTEXT (ngram) 全文索引检索
+SQL: SELECT id, title, price, rating FROM book_scale WHERE MATCH(title, subtitle) AGAINST('人工智能' IN NATURAL LANGUAGE MODE) LIMIT 20
+--------------------------------------------------------------------------
+-> Limit: 20 row(s)  (cost=1.1 rows=1) (actual time=0.187..0.234 rows=20 loops=1)
+    -> Filter: (match book_scale.title,book_scale.subtitle against ('人工智能'))  (cost=1.1 rows=1) (actual time=0.186..0.233 rows=20 loops=1)
+        -> Full-text index search on book_scale using ft_scale_title (title='人工智能')  (cost=1.1 rows=1) (actual time=0.185..0.23 rows=20 loops=1)
 
+
+==========================================================================
+## 3A 分平台最新总榜 Top 10（idx_ranking_src_date_rank）
+SQL: SELECT b.title, rs.rank_no
+            FROM ranking_snapshot rs
+            JOIN book b ON b.id = rs.book_id
+            LEFT JOIN category c ON c.id = rs.category_id
+            WHERE rs.source = 'dangdang'
+              AND rs.snapshot_date = (SELECT MAX(snapshot_date) FROM ranking_snapshot WHERE source = 'dangdang')
+              AND (rs.category_id IS NULL OR c.name = '总榜')
+            ORDER BY rs.rank_no ASC
+            LIMIT 10
+--------------------------------------------------------------------------
+-> Limit: 10 row(s)  (cost=3530 rows=10) (actual time=0.957..1.9 rows=10 loops=1)
+    -> Filter: ((rs.category_id is null) or (c.`name` = '总榜'))  (cost=3530 rows=4262) (actual time=0.956..1.9 rows=10 loops=1)
+        -> Nested loop left join  (cost=3530 rows=4262) (actual time=0.955..1.86 rows=396 loops=1)
+            -> Nested loop inner join  (cost=2038 rows=4262) (actual time=0.949..1.63 rows=396 loops=1)
+                -> Filter: ((rs.snapshot_date = (select #2)) and (rs.`source` = 'dangdang'))  (cost=547 rows=4262) (actual time=0.934..1.16 rows=396 loops=1)
+                    -> Index lookup on rs using idx_ranking_date_rank (snapshot_date=(select #2))  (cost=547 rows=12785) (actual time=0.928..1 rows=669 loops=1)
+                    -> Select #2 (subquery in condition; run only once)
+                        -> Rows fetched before execution  (cost=0..0 rows=1) (actual time=100e-6..200e-6 rows=1 loops=1)
+                -> Single-row index lookup on b using PRIMARY (id=rs.book_id)  (cost=0.25 rows=1) (actual time=0.00109..0.00111 rows=1 loops=396)
+            -> Single-row index lookup on c using PRIMARY (id=rs.category_id)  (cost=0.25 rows=1) (actual time=467e-6..483e-6 rows=1 loops=396)
+
+
+==========================================================================
+## 3B 单书价格审计历史（idx_price_book_time）
+SQL: SELECT price, recorded_at, source
+            FROM price_history
+            WHERE book_id = (SELECT book_id FROM price_history LIMIT 1)
+            ORDER BY recorded_at DESC
+            LIMIT 12
+--------------------------------------------------------------------------
+-> Limit: 12 row(s)  (cost=0.35 rows=1) (actual time=0.0444..0.0454 rows=1 loops=1)
+    -> Filter: (price_history.book_id = (select #2))  (cost=0.35 rows=1) (actual time=0.0439..0.0448 rows=1 loops=1)
+        -> Index lookup on price_history using idx_price_book_time (book_id=(select #2))  (cost=0.35 rows=1) (actual time=0.0428..0.0436 rows=1 loops=1)
+        -> Select #2 (subquery in condition; run only once)
+            -> Limit: 1 row(s)  (cost=2403 rows=1) (actual time=0.0554..0.0555 rows=1 loops=1)
+                -> Covering index scan on price_history using idx_price_book_time  (cost=2403 rows=23791) (actual time=0.0548..0.0548 rows=1 loops=1)
+
+
+==========================================================================
+## 4A 多源比价视图 v_multi_source_comparison（纸书超值折扣 Top 15）
+SQL: SELECT book_id, title, dangdang_price, douban_price, dangdang_vs_douban_discount
+            FROM v_multi_source_comparison
+            WHERE dangdang_price IS NOT NULL AND douban_price BETWEEN 10 AND 500
+              AND dangdang_price > 0 AND dangdang_price < douban_price
+            ORDER BY dangdang_vs_douban_discount ASC
+            LIMIT 15
+--------------------------------------------------------------------------
+-> Limit: 15 row(s)  (cost=2.6..2.6 rows=0) (actual time=575..575 rows=15 loops=1)
+    -> Sort: v_multi_source_comparison.dangdang_vs_douban_discount, limit input to 15 row(s) per chunk  (cost=2.6..2.6 rows=0) (actual time=575..575 rows=15 loops=1)
+        -> Table scan on v_multi_source_comparison  (cost=2.5..2.5 rows=0) (actual time=575..575 rows=201 loops=1)
+            -> Materialize  (cost=0..0 rows=0) (actual time=575..575 rows=201 loops=1)
+                -> Filter: ((count(distinct book_source.`source`) >= 2) and (max(tmp_field) is not null) and (max(tmp_field) between 10 and 500) and (max(tmp_field) > 0) and (max(tmp_field) < max(tmp_field)))  (actual time=439..573 rows=201 loops=1)
+                    -> Group aggregate: count(distinct book_source.`source`), min(book_source.rating), max(book_source.rating), max(tmp_field), max(tmp_field), max(tmp_field), max(tmp_field), max(tmp_field), max(tmp_field), max(tmp_field), max(tmp_field), max(tmp_field), min(book_source.price), max(book_source.price), count(distinct book_source.`source`), max(tmp_field), max(tmp_field), max(tmp_field), max(tmp_field), max(tmp_field), max(tmp_field), min(book_source.price), max(book_source.price), min(book_source.rating), max(book_source.rating)  (actual time=439..563 rows=22347 loops=1)
+                        -> Sort: b.id, b.title, b.`source`, p.`name`  (actual time=438..457 rows=24145 loops=1)
+                            -> Stream results  (cost=3913 rows=2288) (actual time=0.0775..360 rows=24145 loops=1)
+                                -> Nested loop inner join  (cost=3913 rows=2288) (actual time=0.068..214 rows=24145 loops=1)
+                                    -> Nested loop left join  (cost=3112 rows=2228) (actual time=0.058..73.3 rows=22347 loops=1)
+                                        -> Filter: (b.is_active = 1)  (cost=2332 rows=2228) (actual time=0.0507..33.6 rows=22347 loops=1)
+                                            -> Table scan on b  (cost=2332 rows=22282) (actual time=0.0498..25.6 rows=22347 loops=1)
+                                        -> Single-row index lookup on p using PRIMARY (id=b.publisher_id)  (cost=0.25 rows=1) (actual time=0.00146..0.00148 rows=0.683 loops=22347)
+                                    -> Index lookup on bs using uniq_book_source (book_id=b.id)  (cost=0.257 rows=1.03) (actual time=0.00452..0.00586 rows=1.08 loops=22347)
+
+
+==========================================================================
+## 4B 窗口函数视图 v_monthly_rank_momentum（LAG() 排名飙升黑马 Top 12）
+SQL: SELECT book_id, title, prev_rank, rank_no, rank_change
+            FROM v_monthly_rank_momentum
+            WHERE rank_change IS NOT NULL AND rank_change > 0
+            ORDER BY rank_change DESC
+            LIMIT 12
+--------------------------------------------------------------------------
+-> Limit: 12 row(s)  (cost=2.6..2.6 rows=0) (actual time=186..186 rows=12 loops=1)
+    -> Sort: rank_change DESC, limit input to 12 row(s) per chunk  (cost=2.6..2.6 rows=0) (actual time=186..186 rows=12 loops=1)
+        -> Filter: (((case when (overall_ranks.prev_rank is not null) then (cast(overall_ranks.prev_rank as signed) - cast(overall_ranks.rank_no as signed)) else NULL end) is not null) and ((case when (overall_ranks.prev_rank is not null) then (cast(overall_ranks.prev_rank as signed) - cast(overall_ranks.rank_no as signed)) else NULL end) > 0))  (cost=2.5..2.5 rows=0) (actual time=184..185 rows=671 loops=1)
+            -> Table scan on overall_ranks  (cost=2.5..2.5 rows=0) (actual time=184..185 rows=1980 loops=1)
+                -> Materialize CTE overall_ranks  (cost=0..0 rows=0) (actual time=184..184 rows=1980 loops=1)
+                    -> Window aggregate with buffering: min(ranking_snapshot.rank_no) OVER (PARTITION BY rs.book_id )   (actual time=164..181 rows=1980 loops=1)
+                        -> Table scan on <temporary>  (cost=2.5..2.5 rows=0) (actual time=164..165 rows=1980 loops=1)
+                            -> Temporary table  (cost=0..0 rows=0) (actual time=164..164 rows=1980 loops=1)
+                                -> Window aggregate with buffering: avg(ranking_snapshot.rank_no) OVER (PARTITION BY rs.book_id )   (actual time=149..163 rows=1980 loops=1)
+                                    -> Table scan on <temporary>  (cost=2.5..2.5 rows=0) (actual time=149..150 rows=1980 loops=1)
+                                        -> Temporary table  (cost=0..0 rows=0) (actual time=149..149 rows=1980 loops=1)
+                                            -> Window aggregate with buffering: count(0) OVER (PARTITION BY rs.book_id )   (actual time=135..148 rows=1980 loops=1)
+                                                -> Sort: rs.book_id  (actual time=135..137 rows=1980 loops=1)
+                                                    -> Table scan on <temporary>  (cost=2.5..2.5 rows=0) (actual time=129..130 rows=1980 loops=1)
+                                                        -> Temporary table  (cost=0..0 rows=0) (actual time=129..129 rows=1980 loops=1)
+                                                            -> Window aggregate with buffering: lag(ranking_snapshot.snapshot_date) OVER (PARTITION BY rs.book_id ORDER BY rs.snapshot_date )   (actual time=111..129 rows=1980 loops=1)
+                                                                -> Table scan on <temporary>  (cost=2.5..2.5 rows=0) (actual time=111..112 rows=1980 loops=1)
+                                                                    -> Temporary table  (cost=0..0 rows=0) (actual time=111..111 rows=1980 loops=1)
+                                                                        -> Window aggregate with buffering: lag(ranking_snapshot.rank_no) OVER (PARTITION BY rs.book_id ORDER BY rs.snapshot_date )   (actual time=94.7..110 rows=1980 loops=1)
+                                                                            -> Sort: rs.book_id, rs.snapshot_date  (actual time=94.7..95.7 rows=1980 loops=1)
+                                                                                -> Stream results  (cost=6321 rows=1279) (actual time=2.07..87.4 rows=1980 loops=1)
+                                                                                    -> Filter: ((rs.category_id is null) or (c.`name` = '总榜'))  (cost=6321 rows=1279) (actual time=2.06..83.8 rows=1980 loops=1)
+                                                                                        -> Nested loop left join  (cost=6321 rows=1279) (actual time=2.06..77.5 rows=9604 loops=1)
+                                                                                            -> Nested loop inner join  (cost=5874 rows=1279) (actual time=2.05..60.2 rows=9604 loops=1)
+                                                                                                -> Index lookup on rs using idx_ranking_src_date_rank (source='dangdang')  (cost=1399 rows=12785) (actual time=2.03..24.7 rows=9604 loops=1)
+                                                                                                -> Filter: (b.is_active = 1)  (cost=0.25 rows=0.1) (actual time=0.00336..0.00347 rows=1 loops=9604)
+                                                                                                    -> Single-row index lookup on b using PRIMARY (id=rs.book_id)  (cost=0.25 rows=1) (actual time=0.00294..0.00298 rows=1 loops=9604)
+                                                                                            -> Single-row index lookup on c using PRIMARY (id=rs.category_id)  (cost=0.25 rows=1) (actual time=0.00153..0.00156 rows=1 loops=9604)
+
+
+临时表 book_scale 已清理，原库索引状态已完整恢复。
