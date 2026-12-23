@@ -19,18 +19,21 @@
     # 一次全要：43 分类近7日 + 10 个月的历史
     python scraper/fetch_ranking.py --all-categories --months 2026:1-10 --pages 5
 
-分类名从榜单页导航自动发现，不硬编码；月榜月份自动跳过无数据的月份。
-采集到已有数据会自动跳过（断点续爬），中断后重跑即可继续。
+分类名从榜单页导航自动发现，不硬编码；空页停止发布。
+加 --resume 继续当天未完成的同参数任务。
 
 字段说明见 data/README.md。仅采集公开榜单信息，每页间隔默认 0.8 秒。
 """
 
 import argparse
-import json
+
+if __package__:
+    from .collection import collect, OUTPUT, run_cli
+else:
+    from collection import collect, OUTPUT, run_cli
 import re
 import sys
 import time
-from pathlib import Path
 
 import requests
 from parsel import Selector
@@ -83,7 +86,7 @@ HEADERS = {
     "Accept-Language": "zh-CN,zh;q=0.9",
 }
 
-DEFAULT_OUT = Path(__file__).resolve().parent.parent / "data" / "books.jsonl"
+DEFAULT_OUT = OUTPUT / "books.jsonl"
 
 
 def clean_name(name):
@@ -230,76 +233,50 @@ def discover_categories(session):
     return mapping
 
 
-def crawl_one(session, kind, code, category, pages, delay, year=None, month=None):
-    """抓一个榜单（某分类 × 某周期）的所有页。"""
-    period = f"{year}-{month:02d}" if kind == "month" else {
-        "recent7": "近7日", "24hours": "近24小时",
-    }.get(kind, kind)
-
-    records = []
-    for page in range(1, pages + 1):
-        sel = fetch(session, build_url(kind, code, page, year, month))
-        if sel is None:
-            break
-        title = sel.css("title::text").get() or ""
-        real_category = parse_category_from_title(title, kind)
-        # 月榜的 title 不含分类，用传入的分类名
-        cat = category if kind == "month" else (real_category or category)
-
-        items = sel.css("ul.bang_list li")
-        if not items:
-            break
-        for item in items:
-            rec = parse_item(item, len(records) + 1, cat, kind, period)
-            if not rec["title"] or not rec["price"]:
-                continue
-            records.append(rec)
-        time.sleep(delay)
-    return records
-
-
-def load_done_keys(out_path):
-    """已抓过的 (分类, 周期) 组合，用于断点续爬。"""
-    done = set()
-    if not out_path.exists():
-        return done
-    try:
-        with out_path.open(encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    obj = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                cat = (obj.get("categories") or [obj.get("ranking_category", "")])[0]
-                done.add((cat, obj.get("ranking_period", "")))
-    except OSError:
-        pass
-    return done
-
-
 def parse_months(spec):
-    """解析 --months 2026:1-10 或 2026:3,6,9 -> [(2026,1),...]"""
-    if not spec:
-        return []
-    out = []
-    for chunk in spec.split(","):
-        chunk = chunk.strip()
-        if ":" not in chunk:
-            continue
-        year_s, rng = chunk.split(":", 1)
-        year = int(year_s)
-        if "-" in rng:
-            a, b = rng.split("-", 1)
-            out.extend((year, m) for m in range(int(a), int(b) + 1))
-        else:
-            out.append((year, int(rng)))
-    return out
+    result = []
+    year = None
+    for part in spec.split(",") if spec else []:
+        if ":" in part:
+            year, part = part.split(":", 1)
+            year = int(year)
+        a, _, b = part.partition("-")
+        if not year or not 1 <= int(a) <= int(b or a) <= 12:
+            raise ValueError("月份格式如 2026:1-3,6")
+        result.extend((year, m) for m in range(int(a), int(b or a) + 1))
+    return list(dict.fromkeys(result))
 
 
-def main():
+def crawl(session, args):
+    targets = [("month", OVERALL_CODE, "总榜", y, m) for y, m in parse_months(args.months)]
+    if args.kind != "month":
+        targets.append((args.kind, OVERALL_CODE, "总榜", None, None))
+        if args.all_categories or args.categories or args.only:
+            cats = discover_categories(session)
+            names = [n.strip() for n in args.only.split(",")] if args.only else list(cats)[:args.categories or None]
+            if not names or any(n not in cats for n in names):
+                raise ValueError("分类发现失败或指定分类不存在")
+            targets.extend((args.kind, cats[n], n, None, None) for n in names)
+
+    def page_data(target, page):
+        kind, code, category, y, m = target
+        period = f"{y}-{m:02d}" if kind == "month" else ("近7日" if kind == "recent7" else "近24小时")
+        sel = fetch(session, build_url(kind, code, page, y, m))
+        if sel is None:
+            raise ValueError("请求失败")
+        items = sel.css("ul.bang_list li")
+        return [parse_item(item, (page-1)*20+i, category, kind, period)
+                for i, item in enumerate(items, 1)], False
+
+    def throttled(target, page):
+        batch = page_data(target, page)
+        time.sleep(args.delay)
+        return batch
+
+    return collect("dangdang", targets, throttled, args.pages, args.out, args.resume)
+
+
+def arguments(argv=None):
     parser = argparse.ArgumentParser(description="抓取当当畅销榜（支持分类 + 时间维度）")
     parser.add_argument("--pages", type=int, default=5, help="每个榜单抓几页，默认 5（每页 20 条）")
     parser.add_argument("--out", default=str(DEFAULT_OUT), help="输出 JSONL 路径")
@@ -310,108 +287,16 @@ def main():
     parser.add_argument("--months", default="", help="月榜，如 2026:1-10")
     parser.add_argument("--kind", default="recent7", choices=list(URLS), help="榜单类型")
     parser.add_argument("--resume", action="store_true", help="断点续爬：跳过已抓过的组合")
-    args = parser.parse_args()
+    return parser.parse_args(argv)
 
-    out_path = Path(args.out)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    session = requests.Session()
-    done = load_done_keys(out_path) if args.resume else set()
-    if done:
-        print(f"断点续爬：已有 {len(done)} 个(分类,周期)组合，将跳过")
-
-    all_records = []
-    months = parse_months(args.months)
-
-    # ---------- 时间维度：月榜 ----------
-    if months:
-        found = 0
-        for year, month in months:
-            period = f"{year}-{month:02d}"
-            if args.resume and ("总榜", period) in done:
-                print(f"[月榜 {period}] 已完成，跳过")
-                continue
-            recs = crawl_one(session, "month", OVERALL_CODE, "总榜",
-                             args.pages, args.delay, year, month)
-            if not recs:
-                print(f"[月榜 {period}] 无数据，跳过（可能该月尚未结束）")
-                continue
-            print(f"[月榜 {period}] {len(recs)} 条")
-            all_records.extend(recs)
-            found += 1
-        print(f"月榜完成：{found} 个月\n")
-
-    # ---------- 当前状态：近7日 / 24小时榜 ----------
-    need_categories = args.all_categories or args.categories or args.only
-    if need_categories:
-        print("发现分类 ...")
-        cat_map = discover_categories(session)
-        print(f"共 {len(cat_map)} 个分类")
-        if args.only:
-            wanted = [n.strip() for n in args.only.split(",") if n.strip()]
-            targets = {n: cat_map[n] for n in wanted if n in cat_map}
-        elif args.categories:
-            targets = dict(list(cat_map.items())[: args.categories])
-        else:
-            targets = dict(cat_map)
-    else:
-        targets = {}
-
-    # 总是抓总榜
-    crawl_targets = {"总榜": OVERALL_CODE}
-    crawl_targets.update(targets)
-
-    period_now = "近7日" if args.kind == "recent7" else "近24小时"
-    for name, code in crawl_targets.items():
-        if args.resume and (name, period_now) in done:
-            print(f"[{name}] 已完成，跳过")
-            continue
-        recs = crawl_one(session, args.kind, code, name, args.pages, args.delay)
-        print(f"[{name}] {len(recs)} 条")
-        all_records.extend(recs)
-
-    # ---------- 合并去重：按 (dangdang_id, 分类, 周期) 唯一 ----------
-    existing = []
-    if out_path.exists() and args.resume:
-        with out_path.open(encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if line:
-                    try:
-                        existing.append(json.loads(line))
-                    except json.JSONDecodeError:
-                        pass
-
-    merged = existing + all_records
-    seen = set()
-    unique = []
-    for rec in merged:
-        cat = (rec.get("categories") or [rec.get("ranking_category", "")])[0]
-        key = (rec.get("dangdang_id") or rec.get("title"), cat, rec.get("ranking_period", ""))
-        if key in seen:
-            continue
-        seen.add(key)
-        unique.append(rec)
-
-    with out_path.open("w", encoding="utf-8") as f:
-        for rec in unique:
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-
-    # 统计
-    books = len({r["dangdang_id"] for r in unique})
-    by_period = {}
-    for r in unique:
-        by_period[r.get("ranking_period", "")] = by_period.get(r.get("ranking_period", ""), 0) + 1
-    by_cat = {}
-    for r in unique:
-        c = (r.get("categories") or [""])[0]
-        by_cat[c] = by_cat.get(c, 0) + 1
-
-    print(f"\n完成：记录 {len(unique)} 条，涉及图书 {books} 本 -> {out_path}")
-    print(f"周期分布：{dict(sorted(by_period.items()))}")
-    print(f"分类数：{len(by_cat)}")
+def main():
+    args = arguments()
+    with requests.Session() as session:
+        rows = crawl(session, args)
+    print(f"完成 {len(rows)} 条 -> {args.out}")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run_cli(main))

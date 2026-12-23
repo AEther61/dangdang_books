@@ -25,3 +25,5 @@ backups/*.sql
 .vscode/
 .DS_Store
 Thumbs.db
+
+/data/updates/

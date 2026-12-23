@@ -141,7 +141,7 @@ python manage.py init_demo --reset
 | 采集/导入日志（`crawl_log`） | 3 条（全量成功） |
 
 > 常用运维与测试命令：
-> - 运行自动化测试：`python manage.py test books -v 2`（14 项测试全部通过）
+> - 运行自动化测试：`python manage.py test books -v 2`（23 项测试全部通过）
 > - 一键全库备份校验：`python manage.py backup_db --verify`
 > - 导出最新 DDL：`python manage.py backup_db --schema-only --out docs/schema.sql`
 > - 重跑性能对比实验：`python docs/perf_experiment.py`
@@ -261,44 +261,52 @@ python manage.py runserver
 
 ### 4.4 重新采集
 
-需要更新数据时再跑采集脚本：
+#### 日常更新
 
-```bash
-# 当当：全部分类 × 5 页 + 2026 年 1-10 月月榜
-python scraper/fetch_ranking.py --all-categories --months 2026:1-10 --pages 5
+在项目根目录激活虚拟环境后执行。已有库无需重新初始化。请勿用 `init_demo --reset` 更新，它会清空业务数据。
 
-# 豆瓣：25 个标签 × 20 页
-python scraper/fetch_douban.py --only "小说,文学,历史,心理学,哲学,社会学,传记,艺术,政治,宗教,数学,科学,科普,经济学,管理,经济,金融,投资,营销,创业,互联网,编程,算法,设计,中国历史" --pages 20
-
-# 只抓总榜 5 页（100 条）
-python scraper/fetch_ranking.py
-
-# 只抓指定分类
-python scraper/fetch_ranking.py --only 童书,小说,历史 --pages 3
-
-# 断点续爬：中断后重跑会自动跳过已抓过的组合
-python scraper/fetch_ranking.py --all-categories --months 2026:1-10 --resume
-python scraper/fetch_douban.py --resume
+```powershell
+# 先检查三个网站，使用临时目录，不写业务库
+python manage.py update_books --dry-run
+# 每站一个榜单的第一页，正式更新本地数据库
+python manage.py update_books
+# 扩展到当当自动发现的分类和总榜、豆瓣 25 个标签、微信读书 19 个分类
+python manage.py update_books --wide --pages 2
+# 同日重试失败来源时，保持与失败任务相同的范围和页数
+python manage.py update_books --source douban --wide --pages 2 --resume
 ```
 
-实现要点（当当）：
+默认抓当当近 7 日总榜、豆瓣小说、微信读书精品小说，每页通常 20 条。只刷新榜单覆盖的书，未上榜的书保留旧值。豆瓣和微信读书评分总榜依据库内已有评分重算，可能包含未更新的图书。避免同日反复切换采集范围，旧榜单记录可能仍然存在。
 
-- 分类编码**不硬编码**，运行时从榜单页导航自动发现
-- 页面是 GBK 编码，已显式指定
-- **从第 2 页起页面 title 会带“第N页_”前缀**，解析分类名前需先剥离
-- 部分商品同时显示秒杀价和活动价，只取第一段作为现价
-- 月榜无数据的月份（如未结束的当月）自动跳过
-- 每页间隔 0.8 秒；只抓公开榜单信息，不绕过登录/验证码
+- 三站分别提交事务。请求失败、页数异常、重复 ID、整批缺价或写库错误会使该来源失败，其他来源继续处理。通过命令退出码和 `crawl_log` 查看结果。数据库不可用时查看终端报错。
+- 先按平台 ID 更新。新来源只在书名相同、归一化作者有交集、已知出版社无冲突且候选唯一时关联，不删除旧书。缺价保留历史有效值，外币不作人民币定价。匹配不能保证版本完全一致。
+- 采集时间 `fetched_at` 使用北京时间，当期榜用 `snapshot_date`，历史月榜按月末归档。价格审计由 MySQL 触发器在写库时记录。旧演示文件没有采集时间，重新导入会按导入日生成当期快照。
+- 文件在 `data/updates/daily/` 按站原子替换，保留上一版 `.bak`。文件代表通过校验的采集结果，入库状态以日志为准。相同任务用 `--resume` 恢复当天未完成的页，成功后自动清除断点。重复失败可去掉该参数重新采集。HTML 页不足 20 条也会停止发布，请核实末页和页面结构后调整页数。
 
-实现要点（豆瓣）：
+#### Windows 定时运行
 
-- 豆瓣页面 utf-8 编码
-- 豆瓣的 `.pub` 字段是“作者 / 出版社 / 日期 / 价格”混排，需要用正则拆分
-- 读者注意：`1993.11` 这种“年份.月份”可能被误当价格，已做修正
-- 豆瓣部分条目无价格（约 15%），导入时 price 可为空
-- 每页间隔 1.0 秒，遇 403 会退避重试
+需要项目目录内的 `.venv`、可用的 MySQL 和已配置的 `.env`。默认不注册任务。
 
-如果采集后分类名有变化，可执行 `python scraper/normalize_categories.py` 统一分类名。
+```powershell
+.\scripts\schedule_updates.ps1
+# 确认预览后按需注册，每天 09:00 在当前用户会话运行
+.\scripts\schedule_updates.ps1 -Install
+Get-ScheduledTaskInfo -TaskName ShumaiDailyRefresh
+Disable-ScheduledTask -TaskName ShumaiDailyRefresh
+```
+
+安装时可选 `-Wide -Pages 2`。默认仅采集每站首榜首页。任务计划程序中可检查上次结果和修改时间。机器关机、账号未登录或站点限制访问都会影响执行。遇到限流请降低频率。
+
+#### 只采集文件
+
+以下命令各自写到 `data/updates/books*.jsonl`，不会覆盖随仓库分发的三个标准文件。可用 `--out` 另选路径。独立采集不会自动导入。月榜请选已结束的月份。
+
+```bash
+python scraper/fetch_ranking.py --only 童书,小说,历史 --pages 2
+python scraper/fetch_ranking.py --kind month --months 2026:3,6,9 --pages 2
+python scraper/fetch_douban.py --only 小说,文学 --pages 2
+python scraper/fetch_weread.py --only 精品小说 --pages 2
+```
 
 ### 4.5 导入任意 JSONL
 
@@ -327,7 +335,7 @@ python manage.py import_books data/books.jsonl --source dangdang
 
 ```text
 [x] python manage.py check 无报错
-[x] python manage.py test books -v 2 全部 14 项自动化测试通过
+[x] python manage.py test books -v 2 全部 23 项自动化测试通过
 [x] python manage.py init_demo --reset 无报错，数据来自 MySQL 8.0
 [x] 22,347 本图书 / 24,145 条 BookSource / 1,573 本多源比价图书（225 本三站齐全）
 [x] 静态资源（Bootstrap 5.3.3 & ECharts 5.5.1）全本地化，断网可演示
@@ -377,10 +385,7 @@ python manage.py init_demo --reset
 
 ### 想更新成最新的榜单数据
 
-```bash
-python scraper/fetch_ranking.py --categories 10 --pages 5
-python manage.py init_demo --reset
-```
+见第 4.4 节。先执行 `python manage.py update_books --dry-run`，再按所需范围运行正式更新。
 
 ### 端口被占用
 
@@ -444,7 +449,7 @@ PowerShell 用户把激活命令换成：
 
 `.env` 不进入 Git，每个人使用自己的本地数据库密码。
 
-> **不需要重新跑爬虫。** `data/books.jsonl`（当当）和 `data/books_douban.jsonl`（豆瓣）已随仓库提交，`init_demo` 直接读它们。只有想更新榜单时才执行 `scraper/fetch_ranking.py` 或 `scraper/fetch_douban.py`。
+> **不需要重新跑爬虫。** `data/books.jsonl`（当当）和 `data/books_douban.jsonl`（豆瓣）已随仓库提交，`init_demo` 直接读它们。日常更新见第 4.4 节。
 
 ### 9.3 每次开发：先同步，再开分支
 
