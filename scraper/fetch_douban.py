@@ -11,15 +11,18 @@
     python scraper/fetch_douban.py --all-tags --pages 50
     python scraper/fetch_douban.py --resume           # 断点续爬：跳过已抓的标签
 
-输出：data/books_douban.jsonl（格式与当当数据一致，多一个 source 字段）
+输出：data/updates/books_douban.jsonl（格式与当当数据一致，多一个 source 字段）
 """
 
 import argparse
-import json
+
+if __package__:
+    from .collection import collect, OUTPUT, run_cli
+else:
+    from collection import collect, OUTPUT, run_cli
 import re
 import sys
 import time
-from pathlib import Path
 
 import requests
 from parsel import Selector
@@ -37,7 +40,7 @@ HEADERS = {
 
 # 默认的 10 个核心标签（覆盖主流图书分类）
 DEFAULT_TAGS = [
-    "小说", "文学", "历史", " psychology", "哲学", "经济",
+    "小说", "文学", "历史", "psychology", "哲学", "经济",
     "计算机", "科普", "传记", "艺术",
 ]
 
@@ -47,9 +50,9 @@ TAG_ALIAS = {"psychology": "心理学"}
 DATE = re.compile(r"^\d{4}(-\d{1,2}){0,2}$")
 # 豆瓣偶尔用“1993.11”这种年份.月份写法当日期
 DATE_YEAR_DOT = re.compile(r"^(19|20)\d{2}\.\d{1,2}$")
-PRICE = re.compile(r"^([\d.]+)\s*元?$")
 
-DEFAULT_OUT = Path(__file__).resolve().parent.parent / "data" / "books_douban.jsonl"
+
+DEFAULT_OUT = OUTPUT / "books_douban.jsonl"
 
 
 def text_of(node):
@@ -67,30 +70,21 @@ def parse_pub(pub):
     返回：author, translator, publisher, publish_date, price
     """
     parts = [p.strip() for p in (pub or "").split("/") if p.strip()]
-    publish_date = ""
     price = None
-    rest = []
-
-    for p in parts:
-        if (DATE.match(p) or DATE_YEAR_DOT.match(p)) and not publish_date:
-            publish_date = p.replace(".", "-") if DATE_YEAR_DOT.match(p) else p
-        elif PRICE.match(p) and (("元" in p) or ("." in p) or len(p) <= 4):
-            m = PRICE.match(p)
-            if m:
-                price = m.group(1)
-        else:
-            rest.append(p)
-
-    # rest 里最后一个是出版社；作者/译者在前
-    publisher = rest[-1] if rest else ""
-    authors = rest[:-1] if len(rest) > 1 else rest
-
-    return {
-        "authors": authors,
-        "publisher": publisher,
-        "publish_date": publish_date,
-        "price": price,
-    }
+    date = ""
+    if parts:
+        tail = parts[-1]
+        match = re.fullmatch(r"(?:人民币|RMB|CNY|[￥¥])?\s*(\d+(?:\.\d{1,2})?)\s*元?", tail, re.I)
+        if match and not (DATE.fullmatch(tail) or DATE_YEAR_DOT.fullmatch(tail)):
+            price = match[1]
+            parts.pop()
+        elif re.search(r"[$￥¥€£]|港币|新台币|美元|元|^(?:NTD?|HKD|USD|JPY|EUR|GBP)\s*\d", tail, re.I) and re.search(r"\d", tail):
+            parts.pop()  # 外币不能作为人民币定价
+    if parts and (DATE.fullmatch(parts[-1]) or DATE_YEAR_DOT.fullmatch(parts[-1])):
+        date = parts.pop().replace(".", "-")
+    publisher = parts.pop() if len(parts) > 1 else ""
+    return dict(authors=parts[:1], translators=parts[1:], publisher=publisher,
+                publish_date=date, price=price)
 
 
 def parse_rating(item):
@@ -136,6 +130,7 @@ def parse_item(item, tag, rank):
         "rating": parse_rating(item),
         "review_count": parse_review_count(item),
         "authors": info["authors"],
+        "translators": info["translators"],
         "publisher": info["publisher"],
         "publish_date": info["publish_date"],
         "cover_url": cover,
@@ -163,32 +158,6 @@ def fetch(session, url, retries=3):
     return None
 
 
-def crawl_tag(session, tag, pages, delay):
-    """抓一个标签的多页。"""
-    records = []
-    empty_streak = 0
-    for page in range(1, pages + 1):
-        start = (page - 1) * 20
-        sel = fetch(session, BASE.format(tag=tag, start=start))
-        if sel is None:
-            break
-        items = sel.css("li.subject-item")
-        if not items:
-            empty_streak += 1
-            if empty_streak >= 1:
-                print(f"  [{tag}] 第 {page} 页无数据，停止（标签可能已到上限）")
-                break
-            continue
-        for item in items:
-            rec = parse_item(item, tag, len(records) + 1)
-            if rec["title"]:
-                records.append(rec)
-        if page % 10 == 0:
-            print(f"  [{tag}] 已到第 {page} 页，累计 {len(records)} 条")
-        time.sleep(delay)
-    return records
-
-
 def discover_tags(session):
     """从 /tag/ 页面解析全部标签名。"""
     sel = fetch(session, TAG_LIST_URL)
@@ -202,7 +171,32 @@ def discover_tags(session):
     return names
 
 
-def main():
+def crawl(session, args):
+    if args.only:
+        targets = [t.strip() for t in args.only.split(",") if t.strip()]
+    elif args.all_tags:
+        targets = discover_tags(session)
+    else:
+        tags = discover_tags(session) if args.tags > len(DEFAULT_TAGS) else DEFAULT_TAGS
+        targets = [TAG_ALIAS.get(t, t) for t in tags][:args.tags or None]
+
+    def page_data(tag, page):
+        start = (page - 1) * 20
+        sel = fetch(session, BASE.format(tag=tag, start=start))
+        if sel is None:
+            raise ValueError("请求失败")
+        return [parse_item(item, tag, start+i) for i, item in
+                enumerate(sel.css("li.subject-item"), 1)], False
+
+    def throttled(target, page):
+        batch = page_data(target, page)
+        time.sleep(args.delay)
+        return batch
+
+    return collect("douban", targets, throttled, args.pages, args.out, args.resume)
+
+
+def arguments(argv=None):
     parser = argparse.ArgumentParser(description="抓取豆瓣读书标签图书列表")
     parser.add_argument("--pages", type=int, default=5, help="每个标签抓几页（每页 20 条）")
     parser.add_argument("--tags", type=int, default=0, help="抓前 N 个标签（默认核心 10 个）")
@@ -211,66 +205,16 @@ def main():
     parser.add_argument("--out", default=str(DEFAULT_OUT))
     parser.add_argument("--delay", type=float, default=1.0, help="每页间隔秒数")
     parser.add_argument("--resume", action="store_true")
-    args = parser.parse_args()
+    return parser.parse_args(argv)
 
-    out_path = Path(args.out)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    session = requests.Session()
-
-    # 选择标签
-    if args.only:
-        tags = [t.strip() for t in args.only.split(",") if t.strip()]
-    elif args.all_tags:
-        tags = discover_tags(session)
-        print(f"发现 {len(tags)} 个标签")
-    else:
-        tags = [TAG_ALIAS.get(t, t) for t in DEFAULT_TAGS]
-        if args.tags:
-            tags = tags[: args.tags]
-
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    existing = []
-    done_tags = set()
-    if args.resume and out_path.exists():
-        with out_path.open(encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if line:
-                    try:
-                        obj = json.loads(line)
-                        existing.append(obj)
-                        done_tags.add(obj.get("ranking_category", ""))
-                    except json.JSONDecodeError:
-                        pass
-        print(f"断点续爬：已完成 {len(done_tags)} 个标签，跳过")
-
-    all_records = list(existing)
-    for i, tag in enumerate(tags, 1):
-        if tag in done_tags:
-            continue
-        print(f"[{i}/{len(tags)}] 抓取标签：{tag}")
-        recs = crawl_tag(session, tag, args.pages, args.delay)
-        print(f"  -> {len(recs)} 条")
-        all_records.extend(recs)
-
-    # 去重：按豆瓣 id（同一本书出现在多个标签只留一条）
-    seen = set()
-    unique = []
-    for rec in all_records:
-        key = rec.get("source_id") or rec.get("title")
-        if key in seen:
-            continue
-        seen.add(key)
-        unique.append(rec)
-
-    with out_path.open("w", encoding="utf-8") as f:
-        for rec in unique:
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-
-    print(f"\n完成：{len(unique)} 条（去重后） -> {out_path}")
+def main():
+    args = arguments()
+    with requests.Session() as session:
+        rows = crawl(session, args)
+    print(f"完成 {len(rows)} 条 -> {args.out}")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run_cli(main))

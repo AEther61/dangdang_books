@@ -171,6 +171,8 @@ class Command(BaseCommand):
                 except Exception as exc:  # 单条数据失败不影响后续记录
                     errors.append(f"第 {line_no} 行：{exc}")
 
+        if not found:
+            errors.append("空文件")
         status = "success" if not errors else ("partial" if saved > 0 else "failed")
         CrawlLog.objects.create(
             source=source,
@@ -190,8 +192,10 @@ class Command(BaseCommand):
         else:
             self.stdout.write(self.style.SUCCESS(f"导入完成：{saved} 条。"))
         clear_analytics_caches()
+        if errors:
+            raise CommandError(f"导入异常 {len(errors)} 项")
 
-    def _import_item(self, item, source):
+    def _import_item(self, item, source, *, refresh=False):
         title = str(item.get("title") or "").strip()
         if not title:
             raise ValueError("缺少 title")
@@ -222,7 +226,7 @@ class Command(BaseCommand):
             book = Book.objects.filter(isbn=isbn).first()
         if book is None and dangdang_id:
             book = Book.objects.filter(dangdang_id=dangdang_id).first()
-        if book is None and item_source in ("douban", "weread") and source_id:
+        if book is None and (refresh or item_source in ("douban", "weread")) and source_id:
             bs = (
                 BookSource.objects.filter(source=item_source, source_id=source_id)
                 .select_related("book")
@@ -230,7 +234,25 @@ class Command(BaseCommand):
             )
             if bs:
                 book = bs.book
-        if book is None and publisher is not None:
+        if refresh and book is not None and BookSource.objects.filter(
+            book=book, source=item_source
+        ).exclude(source_id__in=["", source_id]).exists():
+            raise ValueError("已有来源 ID 冲突，需人工核对")
+        if refresh and book is None:
+            # Only link a unique exact title/author match. Never delete another book.
+            from .merge_sources import normalize_author
+            authors = {normalize_author(a) for a in _as_list(item.get("authors"))} - {""}
+            matches = []
+            for candidate in Book.objects.filter(title=title, is_active=True).exclude(
+                source=item_source
+            ).exclude(sources__source=item_source).prefetch_related("authors"):
+                if publisher and candidate.publisher_id not in (None, publisher.pk):
+                    continue
+                if authors.intersection(normalize_author(a.name) for a in candidate.authors.all()):
+                    matches.append(candidate)
+            if len(matches) == 1:
+                book = matches[0]
+        elif book is None and publisher is not None:
             book = Book.objects.filter(title=title, publisher=publisher).first()
         elif book is None and not source_id:
             book = Book.objects.filter(title=title, source=item_source).first()
@@ -267,7 +289,7 @@ class Command(BaseCommand):
                 if field == "source":
                     continue
                 if field == "title":
-                    if same_primary_source and value:
+                    if same_primary_source and value and not refresh:
                         book.title = value
                 elif field == "price":
                     # 绝不用空价格覆盖已有有效价格；非主来源仅在主记录缺价时补齐
@@ -279,13 +301,13 @@ class Command(BaseCommand):
                     ):
                         setattr(book, field, value)
                 elif field == "review_count":
-                    if same_primary_source or value > book.review_count:
+                    if (not refresh and value > book.review_count) or (same_primary_source and (value or not refresh)):
                         book.review_count = value
                 elif field in ("publisher", "isbn", "dangdang_id", "publish_date"):
-                    if value and (same_primary_source or not getattr(book, field)):
+                    if value and ((same_primary_source and not refresh) or not getattr(book, field)):
                         setattr(book, field, value)
                 elif field in ("subtitle", "cover_url", "detail_url", "description"):
-                    if value and (same_primary_source or not getattr(book, field)):
+                    if value and ((same_primary_source and not refresh) or not getattr(book, field)):
                         setattr(book, field, value)
             book.save()
 
@@ -294,18 +316,13 @@ class Command(BaseCommand):
             source_url = str(
                 item.get("source_url") or item.get("detail_url") or ""
             ).strip()[:500]
-            BookSource.objects.update_or_create(
-                book=book,
-                source=item_source,
-                defaults={
-                    "source_id": source_id[:64],
-                    "source_url": source_url,
-                    "price": price,
-                    "original_price": original_price,
-                    "rating": rating,
-                    "review_count": review_count,
-                },
-            )
+            values = dict(source_id=source_id[:64], source_url=source_url,
+                          price=price, original_price=original_price,
+                          rating=rating, review_count=review_count)
+            values = {k: v for k, v in values.items() if v not in (None, "")}
+            if refresh and not review_count:
+                values.pop("review_count")
+            BookSource.objects.update_or_create(book=book, source=item_source, defaults=values)
 
         if "authors" in item:
             author_names = _as_list(item.get("authors"))
@@ -318,7 +335,7 @@ class Command(BaseCommand):
                     cleaned.append(name)
             if cleaned and (
                 is_new_book
-                or book.source == item_source
+                or (book.source == item_source and not refresh)
                 or not book.book_authors.exists()
             ):
                 book.book_authors.all().delete()
